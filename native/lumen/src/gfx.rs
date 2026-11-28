@@ -25,6 +25,7 @@ pub struct Gfx {
     pub screen_h: i32,
     flip: Cell<f32>,
     drawing_target: GLuint,
+    layer: Cell<Option<Tex>>,
 }
 
 impl Tex {
@@ -211,7 +212,7 @@ impl Gfx {
             glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
             glPixelStorei(GL_PACK_ALIGNMENT, 1);
         }
-        Gfx { screen_w, screen_h, flip: Cell::new(-1.0), drawing_target }
+        Gfx { screen_w, screen_h, flip: Cell::new(-1.0), drawing_target, layer: Cell::new(None) }
     }
 
     pub fn upload_rgba(&self, pixels: &[u8], w: i32, h: i32) -> Tex {
@@ -238,7 +239,15 @@ impl Gfx {
         Tex { tex: new_texture(w, h, ptr::null()), w, h }
     }
 
+    pub fn screen_is(&self, layer: Option<Tex>) {
+        self.layer.set(layer);
+        self.into_screen();
+    }
+
     pub fn into_screen(&self) {
+        if let Some(layer) = self.layer.get() {
+            return self.at_design_scale_into(&layer);
+        }
         unsafe {
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
             glViewport(0, 0, self.screen_w, self.screen_h);
@@ -264,6 +273,14 @@ impl Gfx {
 
     pub fn at_design_scale_into(&self, picture: &Tex) {
         self.into_texture(picture, DESIGN_W as i32, DESIGN_H as i32);
+    }
+
+    pub fn scissor(&self, x: f32, y: f32, w: f32, h: f32) {
+        if self.layer.get().is_some() {
+            return unsafe { glScissor(x as i32, y as i32, w.ceil() as i32, h.ceil() as i32) };
+        }
+        let (sx, sy) = (self.screen_w as f32 / DESIGN_W, self.screen_h as f32 / DESIGN_H);
+        unsafe { glScissor((x * sx) as i32, (self.screen_h as f32 - (y + h) * sy) as i32, (w * sx).ceil() as i32, (h * sy).ceil() as i32) }
     }
 
     pub fn quad(&self, program: &Program, x: f32, y: f32, w: f32, h: f32) {

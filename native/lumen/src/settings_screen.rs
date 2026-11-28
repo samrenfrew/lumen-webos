@@ -381,11 +381,8 @@ fn padded_glyph(icon: &Decoded, size: usize, share: f32, brighten: f32) -> Decod
 }
 
 fn clip(d: &Draw, x: f32, y: f32, w: f32, h: f32) {
-    let (sx, sy) = (d.gfx.screen_w as f32 / DESIGN_W, d.gfx.screen_h as f32 / DESIGN_H);
-    unsafe {
-        glEnable(GL_SCISSOR_TEST);
-        glScissor((x * sx) as i32, ((DESIGN_H - y - h) * sy) as i32, (w * sx).ceil() as i32, (h * sy).ceil() as i32);
-    }
+    unsafe { glEnable(GL_SCISSOR_TEST) }
+    d.gfx.scissor(x, y, w, h);
 }
 
 fn unclip() {

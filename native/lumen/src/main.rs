@@ -7,6 +7,7 @@ mod compose;
 #[cfg(feature = "dev")]
 mod control;
 mod control_center;
+mod curtain;
 mod dock;
 mod draw;
 mod ffi;
@@ -110,6 +111,7 @@ pub struct App {
     saver_at: Option<u32>,
     alone: bool,
     guide: Option<guide::Guide>,
+    curtain: Option<curtain::Curtain>,
     live: live::Live,
     over_live_tv: bool,
     side: Option<side_apps::Side>,
@@ -576,7 +578,33 @@ impl App {
         screen.online = self.fetch_wallpapers;
         screen.channels = self.live.channels.iter().map(|c| settings_screen::ChannelTile { id: c.id.clone(), number: c.number.clone(), name: c.name.clone(), logo: c.logo_path.as_ref().and_then(|p| self.live.logos.get(p)).cloned() }).collect();
         self.screen = Some(screen);
+        self.raise_curtain(None);
         self.redraw = true;
+    }
+
+    fn raise_curtain(&mut self, wait_ms: Option<f32>) {
+        if !self.settings.reduce_motion {
+            self.curtain = Some(curtain::Curtain::opening(self.curtain.take(), wait_ms, &self.draw.look, ticks()));
+        }
+    }
+
+    fn lower_curtain(&mut self, leaving: curtain::Leaving) {
+        if !self.settings.reduce_motion {
+            self.curtain = Some(curtain::Curtain::closing(self.curtain.take(), leaving, &self.draw.look, ticks()));
+        }
+    }
+
+    fn curtain_ready(&mut self) {
+        if let Some(c) = self.curtain.as_mut().filter(|c| c.leaving.is_none()) {
+            c.ready(&self.draw.look, ticks());
+        }
+        self.redraw = true;
+    }
+
+    fn close_settings(&mut self) {
+        if let Some(screen) = self.screen.take() {
+            self.lower_curtain(curtain::Leaving::Settings(Box::new(screen)));
+        }
     }
 
     fn restore_settings(&mut self) {
@@ -601,7 +629,7 @@ impl App {
         self.redraw = true;
         match screen.key(&self.draw, key, ticks()) {
             settings_screen::Outcome::Stay => {}
-            settings_screen::Outcome::Close => self.screen = None,
+            settings_screen::Outcome::Close => self.close_settings(),
             settings_screen::Outcome::Setting(name, value) => self.settings_changed(vec![(name, value)]),
             settings_screen::Outcome::Settings(changes) => self.settings_changed(changes),
             settings_screen::Outcome::Restore => self.restore_settings(),
@@ -1068,29 +1096,77 @@ impl App {
             }
             return;
         }
+        let covered = self.guide.is_some() || self.screen.is_some();
+        if covered && self.curtain.as_ref().is_some_and(|c| c.leaving.is_some()) {
+            self.curtain.take().map(|c| c.free(&self.draw));
+        }
+        if covered && self.curtain.is_none() {
+            self.draw_cover(now);
+            return self.home.toast_over(&mut self.draw, now);
+        }
+        if !covered && self.curtain.as_ref().is_some_and(|c| c.leaving.is_none()) {
+            self.curtain.take().map(|c| c.free(&self.draw));
+        }
+        self.draw_home(now);
+        self.draw_curtain(now);
+    }
+
+    fn draw_cover(&mut self, now: u32) {
         if let Some(guide) = self.guide.as_mut() {
-            self.draw.pictures.next_frame();
-            self.draw.gfx.into_screen();
-            unsafe {
-                glClearColor(0.0, 0.0, 0.0, if self.over_live_tv { 0.0 } else { 1.0 });
-                glClear(GL_COLOR_BUFFER_BIT);
-                glDisable(GL_BLEND);
-            }
-            guide.draw(&mut self.draw, now, &self.live, self.home.unix_now, self.home.twenty_four_hour);
-            return self.home.toast_over(&mut self.draw, now);
+            Self::draw_guide(&mut self.draw, guide, self.over_live_tv, &self.live, &self.home, now);
+        } else if let Some(screen) = self.screen.as_mut() {
+            Self::draw_settings(&mut self.draw, screen, now);
         }
-        if let Some(screen) = self.screen.as_mut() {
-            self.draw.pictures.next_frame();
-            self.draw.gfx.into_screen();
-            unsafe {
-                glClearColor(0.0, 0.0, 0.0, 1.0);
-                glClear(GL_COLOR_BUFFER_BIT);
-                glDisable(GL_BLEND);
-            }
-            screen.draw(&mut self.draw, now);
-            self.draw.pictures.next_frame();
-            return self.home.toast_over(&mut self.draw, now);
+    }
+
+    fn draw_guide(d: &mut Draw, guide: &mut guide::Guide, over_live_tv: bool, live: &live::Live, home: &Home, now: u32) {
+        d.pictures.next_frame();
+        d.gfx.into_screen();
+        unsafe {
+            glClearColor(0.0, 0.0, 0.0, if over_live_tv { 0.0 } else { 1.0 });
+            glClear(GL_COLOR_BUFFER_BIT);
+            glDisable(GL_BLEND);
         }
+        guide.draw(d, now, live, home.unix_now, home.twenty_four_hour);
+    }
+
+    fn draw_settings(d: &mut Draw, screen: &mut settings_screen::SettingsScreen, now: u32) {
+        d.pictures.next_frame();
+        d.gfx.into_screen();
+        unsafe {
+            glClearColor(0.0, 0.0, 0.0, 1.0);
+            glClear(GL_COLOR_BUFFER_BIT);
+            glDisable(GL_BLEND);
+        }
+        screen.draw(d, now);
+        d.pictures.next_frame();
+    }
+
+    fn draw_curtain(&mut self, now: u32) {
+        let Some(mut c) = self.curtain.take() else { return };
+        c.tick(&self.draw.look, now);
+        if c.shown(now) > 0.0 && c.needs_drawing() {
+            let layer = c.layer(&self.draw);
+            self.draw.gfx.screen_is(Some(layer));
+            match c.leaving.as_mut() {
+                Some(curtain::Leaving::Guide(guide)) => Self::draw_guide(&mut self.draw, guide, false, &self.live, &self.home, now),
+                Some(curtain::Leaving::Settings(screen)) => Self::draw_settings(&mut self.draw, screen, now),
+                None => self.draw_cover(now),
+            }
+            self.draw.gfx.screen_is(None);
+        }
+        if c.shown(now) > 0.0 {
+            c.show(&self.draw, now);
+            self.home.toast_over(&mut self.draw, now);
+        }
+        if c.done(now) {
+            c.free(&self.draw);
+        } else {
+            self.curtain = Some(c);
+        }
+    }
+
+    fn draw_home(&mut self, now: u32) {
         self.lab_tick(now);
         self.home.panel_open = self.panel.as_ref().is_some_and(|p| !p.closing());
         self.home.draw(&mut self.draw, now);
@@ -1109,6 +1185,9 @@ impl App {
     fn moving(&self, now: u32) -> bool {
         if let Some(moving) = self.saver_moving(now) {
             return moving;
+        }
+        if self.curtain.as_ref().is_some_and(|c| !c.done(now)) {
+            return true;
         }
         if let Some(guide) = &self.guide {
             return guide.moving(now) || self.home.toast_showing();
@@ -1408,6 +1487,7 @@ fn run() -> i32 {
         saver_at: None,
         alone,
         guide: None,
+        curtain: None,
         live: live::Live::new(),
         over_live_tv,
         side,

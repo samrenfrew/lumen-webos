@@ -850,6 +850,9 @@ impl crate::App {
     pub fn open_guide(&mut self, full: bool) {
         let t = self.unix_minute();
         self.guide = Some(Guide::new(full, self.over_live_tv, t));
+        if !self.over_live_tv {
+            self.raise_curtain(Some(self.draw.look.guide_wait_ms));
+        }
         self.live.focus.store(0, std::sync::atomic::Ordering::Relaxed);
         self.live.guide_opened(true, &self.settings, crate::clock::unix_now());
         self.redraw = true;
@@ -859,16 +862,21 @@ impl crate::App {
                 if let (Some(guide), Some(at)) = (app.guide.as_mut(), app.live.channels.iter().position(|c| c.id == id)) {
                     guide.tv_channel(at, count);
                     app.live.focus.store(guide.at(), std::sync::atomic::Ordering::Relaxed);
-                    app.redraw = true;
                 }
+                app.curtain_ready();
             }),
-            Ok(None) => {}
-            Err(why) => crate::note!("guide: current channel: {}", why),
+            Ok(None) => crate::post(|app| app.curtain_ready()),
+            Err(why) => {
+                crate::note!("guide: current channel: {}", why);
+                crate::post(|app| app.curtain_ready());
+            }
         });
     }
 
     pub fn close_guide(&mut self) {
-        self.guide = None;
+        if let Some(guide) = self.guide.take().filter(|_| !self.over_live_tv) {
+            self.lower_curtain(crate::curtain::Leaving::Guide(Box::new(guide)));
+        }
         self.live.guide_opened(false, &self.settings, crate::clock::unix_now());
         self.redraw = true;
         if self.over_live_tv {

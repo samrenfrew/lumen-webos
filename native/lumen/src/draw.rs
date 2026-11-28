@@ -244,11 +244,8 @@ impl Draw {
 
     pub fn clip(&self, area: Option<(f32, f32, f32, f32)>) {
         let Some((x, y, w, h)) = area else { return unsafe { glDisable(GL_SCISSOR_TEST) } };
-        let (sx, sy) = (self.gfx.screen_w as f32 / DESIGN_W, self.gfx.screen_h as f32 / DESIGN_H);
-        unsafe {
-            glEnable(GL_SCISSOR_TEST);
-            glScissor((x * sx) as i32, (self.gfx.screen_h as f32 - (y + h) * sy) as i32, (w * sx).ceil() as i32, (h * sy).ceil() as i32);
-        }
+        unsafe { glEnable(GL_SCISSOR_TEST) }
+        self.gfx.scissor(x, y, w, h);
     }
 
     pub fn plate(&mut self, p: &Plate, x: f32, y: f32, w: f32, h: f32, alpha: f32) {

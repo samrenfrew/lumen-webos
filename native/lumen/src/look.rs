@@ -103,6 +103,10 @@ look! {
     folder_stagger_ms = 40.0, 0.0, 500.0;
     folder_ink_wait_ms = 150.0, 0.0, 2000.0;
     folder_close_ms = 380.0, 1.0, 3000.0;
+    screen_in_ms = 320.0, 1.0, 3000.0;
+    screen_out_ms = 240.0, 1.0, 3000.0;
+    screen_zoom = 0.04, 0.0, 0.3;
+    guide_wait_ms = 500.0, 0.0, 3000.0;
     msg_bead = 0.6, 0.1, 1.0;
     msg_fall_ms = 260.0, 1.0, 3000.0;
     msg_spread_ms = 460.0, 1.0, 3000.0;

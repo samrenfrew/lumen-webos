@@ -24,6 +24,8 @@ Something moving sideways, like focus between the top buttons, is a bead of wate
   is shared with the top buttons, as in the lab. Live TV channel tiles keep the old motion.
 - **Folders:** built at the lab's defaults, untuned, because Sam has no folders.
 - **Guide:** not tuned yet.
+- **Settings and the Guide from Home:** no liquid. The screen fades in over Home while it settles from 4% larger, and leaves the
+  same way backwards. It is drawn into one full-screen picture while it moves, so the cost is one extra layer for a third of a second.
 - **Messages:** signed off in the lab and built in `native/lumen/src/message.rs` (`msg_*` look values). Below.
 
 ## Messages
