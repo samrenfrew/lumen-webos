@@ -71,6 +71,11 @@ look! {
     cc_merge = 12.0, 0.5, 60.0;
     cc_drip = 0.75, 0.0, 3.0;
     cc_drip_ms = 150.0, 1.0, 2000.0;
+    cc_cell_wobble = 0.3, 0.0, 0.95;
+    cc_menu_ms = 300.0, 1.0, 3000.0;
+    cc_menu_bounce = 0.22, 0.0, 0.95;
+    cc_menu_stagger = 35.0, 0.0, 500.0;
+    cc_return_ms = 280.0, 1.0, 3000.0;
     cc_open_ms = 340.0, 1.0, 3000.0;
     cc_open_bounce = 0.28, 0.0, 0.95;
     cc_squash_ms = 60.0, 0.0, 1000.0;
