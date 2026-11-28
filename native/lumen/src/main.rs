@@ -128,6 +128,7 @@ pub struct App {
     preview: preview::Preview,
     placed_video: Option<[i32; 4]>,
     hold_fired: bool,
+    frames: std::collections::VecDeque<(u32, f32)>,
     shown_once: bool,
     hidden: bool,
     redraw: bool,
@@ -1146,6 +1147,10 @@ impl App {
                 (None, None) => self.home.where_now(),
             }),
             "stats" => said(&answer, self.stats()),
+            "frames" => {
+                let shown: Vec<Value> = self.frames.drain(..).map(|(at, ms)| json!([at, (ms * 10.0).round() / 10.0])).collect();
+                said(&answer, json!({"now": ticks(), "frames": shown}))
+            }
             "get" => said(&answer, Look::names().iter().map(|name| (name.to_string(), json!(self.draw.look.get(name)))).collect::<serde_json::Map<_, _>>().into()),
             "set" | "reset" => {
                 let taken = if verb == "reset" {
@@ -1415,6 +1420,7 @@ fn run() -> i32 {
         preview: preview::Preview::new(),
         placed_video: None,
         hold_fired: false,
+        frames: std::collections::VecDeque::new(),
         shown_once: false,
         hidden: false,
         redraw: true,
@@ -1563,6 +1569,10 @@ fn run() -> i32 {
         let draw_ms = (unsafe { SDL_GetPerformanceCounter() } - draw_from) as f64 * per_ms;
         unsafe { SDL_GL_SwapWindow(app.window) }
         app.home.frame_shown(ticks(), draw_ms);
+        if app.frames.len() >= 600 {
+            app.frames.pop_front();
+        }
+        app.frames.push_back((ticks(), draw_ms as f32));
         app.dock_exit_after_frame();
         if let Some(lab) = app.lab.as_mut() {
             lab.frame_shown(ticks(), draw_ms);

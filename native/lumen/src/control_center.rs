@@ -808,6 +808,9 @@ impl ControlCenter {
     }
 
     fn draw_cell(&self, d: &mut Draw, cell: Cell, cx: f32, cy: f32, w: f32, h: f32, k: f32, f: f32, alpha: f32, ink: f32, values: &Controls) {
+        if alpha <= 0.004 {
+            return;
+        }
         Self::glass(d, cx, cy, w, h, f, alpha);
         let ink = ink * alpha;
         if ink <= 0.0 {

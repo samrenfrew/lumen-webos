@@ -7,6 +7,9 @@ use crate::text::{inked, Fonts, Line, Shadow};
 use std::collections::HashMap;
 use std::ffi::CString;
 
+const GLASS_SHADOW_SIDE: f32 = 19.0;
+const GLASS_SHADOW_ABOVE: f32 = 11.0;
+const GLASS_SHADOW_BELOW: f32 = 27.0;
 const PICTURE_BUDGET_BYTES: usize = 28 * 1024 * 1024;
 
 pub struct Programs {
@@ -362,8 +365,7 @@ impl Draw {
         let [lx, ly] = self.light();
         p.set4(c"u_light", lx, ly, self.look.specular, self.look.button_colour_rims);
         p.set2(c"u_side", self.look.side_width, self.look.side_bend);
-        let margin = 40.0;
-        self.gfx.quad(p, g.x - margin, g.y - margin, g.w + 2.0 * margin, g.h + 2.0 * margin);
+        self.gfx.quad(p, g.x - GLASS_SHADOW_SIDE, g.y - GLASS_SHADOW_ABOVE, g.w + 2.0 * GLASS_SHADOW_SIDE, g.h + GLASS_SHADOW_ABOVE + GLASS_SHADOW_BELOW);
     }
 
     pub fn liquid_glass(&self, shapes: &[Shape], drops: &[Drop], merge: f32, list_merge: f32) {
