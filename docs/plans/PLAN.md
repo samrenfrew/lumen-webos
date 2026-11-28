@@ -37,8 +37,9 @@ Add new items here, with the branch and what to check. Delete an item once Sam h
 
 - [ ] Liquid top buttons and Control Center (2026-11-28, branch `native`, on the TV; tuned in the Motion Lab artifact). Left and
       Right drag a drop between the top buttons; OK or Down on Control Center drips the panel out of its button, and Back pinches it
-      back in with the label fading up after. Check: Sound, Picture, Clock and Sleep lists open, move and close as before (their
-      liquid version was reverted as it lagged on the TV), and Inputs opens from its button. Timings are `cc_*` look values.
+      back in with the label fading up after. Check: Sound, Picture, Clock and Sleep lists pour out of their button and back, smoothly, and
+      take keys at once (a merged-glass version lagged and was dropped; each row is its own glass now), the buttons and rows look
+      glassier (`cc_glass_depth`, `cc_glass_bend`), and Inputs opens from its button. Timings are `cc_*` look values.
 
 - [ ] Lumen Overlay's Dock, Home over the screensaver, and the overlay doing the Guide, gear and screensaver (2026-11-27, branch
       `native`, on the TV; `docs/plans/one-overlay.md`, Verify). The old Guide, Quick Settings and Screensaver apps are uninstalled.
