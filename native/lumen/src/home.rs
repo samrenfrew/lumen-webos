@@ -1,6 +1,7 @@
 use crate::anim::{Anim, Spring, EASE, EASE_OUT, EASE_SCROLL, EASE_VEIL};
 use crate::liquid::{Bead, Bridge, Fall, Rect};
 use crate::apps::background_of;
+use crate::folder::{Box2, FolderMotion};
 use crate::draw::{decoded, Decoded, Draw, Glass, Plate, Style};
 use crate::ffi::*;
 use crate::gfx::{Tex, DESIGN_H, DESIGN_W};
@@ -264,6 +265,7 @@ pub struct Home {
     menu: Menu,
     folder: Option<(String, Vec<Tile>)>,
     folder_index: usize,
+    folder_motion: FolderMotion,
     sharp: Tex,
     fading_from: Tex,
     wallpaper_fade: Anim,
@@ -511,6 +513,7 @@ impl Home {
             menu: Menu { from_folder: false, folders: false, confirm: false, index: 0, anchor: None },
             folder: None,
             folder_index: 0,
+            folder_motion: FolderMotion::shut(),
             sharp: Tex::default(),
             fading_from: Tex::default(),
             wallpaper_fade: Anim::still(1.0),
@@ -979,6 +982,7 @@ impl Home {
         if tile.app.inside.is_some() {
             self.folder = Some((tile.app.title.clone(), Self::folder_tiles(tile)));
             self.folder_index = 0;
+            self.folder_motion.open = false;
             self.zone = Zone::Folder;
             return None;
         }
@@ -1261,6 +1265,7 @@ impl Home {
             || self.top_bridge.is_some_and(|b| b.busy(now))
             || self.top_fall.is_some_and(|f| f.busy(now))
             || self.top_label.busy(now)
+            || self.folder_motion.busy(now)
             || (self.moving.is_some() && !self.reduce_motion)
             || self.toast.as_ref().is_some_and(|(_, _, until)| (until.wrapping_sub(now) as i32) > -300)
     }
@@ -1808,43 +1813,81 @@ impl Home {
         }
     }
 
-    fn draw_folder(&mut self, d: &mut Draw, alpha: f32, now: u32) {
+    fn folder_tile_centre(&self, name: &str, now: u32) -> (f32, f32) {
+        let at = self.tiles.iter().position(|t| t.app.inside.is_some() && t.app.title == name).unwrap_or(self.focus);
+        let (row, col) = self.place_of(at);
+        (tile_centre(col), row_top(row) + self.row_offset(row, now) + TILE_H / 2.0)
+    }
+
+    fn draw_folder(&mut self, d: &mut Draw, now: u32) {
         let open = self.zone == Zone::Folder || (self.zone == Zone::Menu && self.menu.from_folder);
-        let Some((name, inside)) = self.folder.take() else { return };
-        if !open || alpha <= 0.0 {
+        let Some((name, mut inside)) = self.folder.take() else {
+            self.folder_motion = FolderMotion::shut();
+            return;
+        };
+        if open != self.folder_motion.open {
+            let from = self.folder_tile_centre(&name, now);
+            if open {
+                self.folder_motion.open(from, inside.len(), &d.look, self.reduce_motion, now);
+            } else {
+                self.folder_motion.close(from, &d.look, self.reduce_motion, now);
+            }
+        }
+        let m = &self.folder_motion;
+        let shown = m.shown(now);
+        if shown <= 0.002 {
             self.folder = Some((name, inside));
             return;
         }
-        let mut inside = inside;
-        self.dim(d, 0.38 * alpha);
+        let alpha = (shown * 4.0).clamp(0.0, 1.0);
+        self.dim(d, 0.38 * shown.clamp(0.0, 1.0));
         let rows = inside.len().div_ceil(FOLDER_COLUMNS).max(1);
         let left = DESIGN_W / 2.0 - FOLDER_PANEL_W / 2.0;
         let height = 30.0 + 38.0 + 22.0 + 6.0 + rows as f32 * FOLDER_ROW_STEP - 4.0;
-        d.glass(&Glass { x: left, y: FOLDER_PANEL_TOP, w: FOLDER_PANEL_W, h: height, radius: 44.0, blur: 1.0, sheen: 1.0, rim: 1.0, alpha });
+        let panel = Box2 { cx: DESIGN_W / 2.0, cy: FOLDER_PANEL_TOP + height / 2.0, w: FOLDER_PANEL_W, h: height };
+        let tile = Box2 { cx: m.from.0, cy: m.from.1, w: TILE_W, h: TILE_H };
+        let now_box = m.place(panel, tile, now);
+        let (sx, sy) = (now_box.w / panel.w, now_box.h / panel.h);
+        let map = |x: f32, y: f32| (now_box.cx + (x - panel.cx) * sx, now_box.cy + (y - panel.cy) * sy);
+        let radius = (34.0 + 10.0 * shown.clamp(0.0, 1.0)).min(now_box.h / 2.0);
+        d.glass(&Glass { x: now_box.cx - now_box.w / 2.0, y: now_box.cy - now_box.h / 2.0, w: now_box.w, h: now_box.h, radius, blur: 1.0, sheen: 1.0, rim: 1.0, alpha });
+        let ink = m.ink(now);
+        let ink_scale = (sx + sy) / 2.0;
         if let Some(title) = d.text(&name, &FOLDER_TITLE) {
-            title.draw(d, left + 36.0 + 6.0, FOLDER_PANEL_TOP + 30.0 + 32.0, alpha);
+            let (tx, ty) = map(left + 36.0 + 6.0, FOLDER_PANEL_TOP + 30.0 + 32.0);
+            title.draw_scaled(d, tx, ty, ink_scale, alpha * ink);
         }
         let grid_top = FOLDER_PANEL_TOP + 30.0 + 38.0 + 22.0 + 6.0;
         let focus_ms = self.ms(d.look.focus_ms);
         let selected = (self.zone == Zone::Folder || self.zone == Zone::Menu).then_some(self.folder_index);
+        let arrivals: Vec<f32> = (0..inside.len()).map(|i| self.folder_motion.app(i, now)).collect();
         for (i, tile) in inside.iter_mut().enumerate() {
             tile.focus.go(if Some(i) == selected { 1.0 } else { 0.0 }, focus_ms, &EASE_OUT, now);
             let f = tile.focus.at(now);
+            let v = arrivals[i];
+            let seen = (v * 1.4).clamp(0.0, 1.0) * alpha;
+            if seen <= 0.0 || v <= 0.01 {
+                continue;
+            }
+            let arrive = v.max(0.0);
             let (col, row) = (i % FOLDER_COLUMNS, i / FOLDER_COLUMNS);
             let x = left + 36.0 + 6.0 + col as f32 * (FOLDER_TILE_W + FOLDER_TILE_GAP);
-            let y = grid_top + row as f32 * FOLDER_ROW_STEP;
-            let scale = 1.0 + (LIFT_GRID - 1.0) * f;
-            let (w, h) = (FOLDER_TILE_W * scale, FOLDER_TILE_H * scale);
-            let (bx, by) = (x + FOLDER_TILE_W / 2.0 - w / 2.0, y + FOLDER_TILE_H / 2.0 - LIFT_RISE * f - h / 2.0);
+            let y = grid_top + row as f32 * FOLDER_ROW_STEP + (1.0 - v) * 40.0;
+            let scale = (1.0 + (LIFT_GRID - 1.0) * f) * arrive;
+            let (cx, cy) = map(x + FOLDER_TILE_W / 2.0, y + FOLDER_TILE_H / 2.0 - LIFT_RISE * f);
+            let (w, h) = (FOLDER_TILE_W * scale * sx, FOLDER_TILE_H * scale * sy);
+            let (bx, by) = (cx - w / 2.0, cy - h / 2.0);
             let icon = Self::icon_of(d, tile);
             let shadow = [0, 1, 2].map(|k| SHADOW_REST[k] + (SHADOW_GRID[k] - SHADOW_REST[k]) * f);
             let margin = shadow[0] + shadow[1] + 4.0;
-            Self::tile_uniforms(d, tile, icon, (bx, by, w, h), 24.0 * scale, shadow, f);
+            Self::tile_uniforms(d, tile, icon, (bx, by, w, h), 24.0 * scale * ink_scale, shadow, f);
             d.p.tile.set1(c"u_turn", 0.0);
             d.gfx.quad(&d.p.tile, bx - margin, by - margin, w + 2.0 * margin, h + 2.0 * margin);
             if !self.hide_names {
                 if let Some(text) = d.text(&tile.app.title, &FOLDER_LABEL) {
-                    text.draw(d, x + FOLDER_TILE_W / 2.0 - text.advance / 2.0, y + FOLDER_TILE_H + 12.0 + 21.0, alpha);
+                    let s = arrive * ink_scale;
+                    let (lx, ly) = map(x + FOLDER_TILE_W / 2.0, y + FOLDER_TILE_H + 12.0 + 21.0);
+                    text.draw_scaled(d, lx - text.advance * s / 2.0, ly, s, seen);
                 }
             }
         }
@@ -1992,7 +2035,7 @@ impl Home {
                 text.draw(d, DESIGN_W / 2.0 - text.advance / 2.0, 120.0 + 26.0, 1.0);
             }
         }
-        self.draw_folder(d, panel_alpha, now);
+        self.draw_folder(d, now);
         self.draw_menu(d, panel_alpha);
         self.draw_toast(d, now);
     }

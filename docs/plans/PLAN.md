@@ -41,6 +41,10 @@ Add new items here, with the branch and what to check. Delete an item once Sam h
       take keys at once (a merged-glass version lagged and was dropped; each row is its own glass now), the buttons and rows look
       glassier (`cc_glass_depth`, `cc_glass_bend`), and Inputs opens from its button. Timings are `cc_*` look values.
 
+- [ ] Folders grow out of their tile (2026-11-28, branch `native`, not yet on the TV; the Motion Lab's proposed folder motion,
+      untuned, and unchecked because Sam has no folders). The panel widens before it grows tall, the apps inside arrive one after
+      another, and Back shrinks it back into the tile. Plain glass, no liquid. Timings are `folder_*` look values.
+
 - [ ] Lumen Overlay's Dock, Home over the screensaver, and the overlay doing the Guide, gear and screensaver (2026-11-27, branch
       `native`, on the TV; `docs/plans/one-overlay.md`, Verify). The old Guide, Quick Settings and Screensaver apps are uninstalled.
 

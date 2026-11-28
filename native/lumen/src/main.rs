@@ -10,6 +10,7 @@ mod control_center;
 mod dock;
 mod draw;
 mod ffi;
+mod folder;
 mod gfx;
 mod guide;
 mod home;

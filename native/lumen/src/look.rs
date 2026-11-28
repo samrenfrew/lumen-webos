@@ -93,6 +93,12 @@ look! {
     row_press_depth = 0.07, 0.0, 1.0;
     row_press_ms = 380.0, 1.0, 3000.0;
     row_press_bounce = 0.45, 0.0, 0.95;
+    folder_open_ms = 540.0, 1.0, 3000.0;
+    folder_open_bounce = 0.24, 0.0, 0.95;
+    folder_squash_ms = 70.0, 0.0, 1000.0;
+    folder_stagger_ms = 40.0, 0.0, 500.0;
+    folder_ink_wait_ms = 150.0, 0.0, 2000.0;
+    folder_close_ms = 380.0, 1.0, 3000.0;
     edge_shape = 2.0, 1.0, 8.0;
     magnify = 0.0, -0.5, 0.5;
     specular = 0.0, 0.0, 2.0;
