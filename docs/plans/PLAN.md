@@ -38,6 +38,9 @@ Add new items here, with the branch and what to check. Delete an item once Sam h
 - [ ] Lumen Overlay's Dock, Home over the screensaver, and the overlay doing the Guide, gear and screensaver (2026-11-27, branch
       `native`, on the TV; `docs/plans/one-overlay.md`, Verify). The old Guide, Quick Settings and Screensaver apps are uninstalled.
 
+- [ ] Screensaver Left and Right (2026-11-28, branch `native`, not built yet). Left goes back one photo, Right returns to the one it came
+      from, and the timer after Left moves forward to it. Check that Left reaches the screensaver in LG's slot too, not only over an app.
+
 - [ ] Native screensaver in LG's place (2026-11-24, branch `native-saver`, mounted by hand on the TV until the next reboot;
       `docs/plans/native-saver.md`). Check after each run that Hyperion still gets the live capture (the Hyperion item there).
 

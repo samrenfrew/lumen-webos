@@ -108,10 +108,10 @@ impl App {
         }
     }
 
-    pub(crate) fn saver_key(&mut self, _key: Key) {
+    pub(crate) fn saver_key(&mut self, key: Key) {
         let Some(s) = self.saver.as_mut() else { return };
         self.redraw = true;
-        if s.key(ticks()) == saver::Outcome::Close {
+        if s.key(&mut self.draw, key, ticks()) == saver::Outcome::Close {
             self.close_saver();
         }
     }

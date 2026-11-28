@@ -2,6 +2,7 @@ use crate::compose::{self, Placed};
 use crate::draw::{Decoded, Draw, Style};
 use crate::ffi::*;
 use crate::gfx::{Tex, DESIGN_H, DESIGN_W};
+use crate::home::Key;
 use crate::picker::{self, Picker, Wants};
 use crate::settings::Forecast;
 use crate::text::Shadow;
@@ -13,6 +14,7 @@ use std::sync::{Arc, Mutex};
 const FADE_IN_MS: u32 = 600;
 const FADE_OUT_MS: u32 = 500;
 const CROSSFADE_MS: u32 = 2400;
+const STEP_MS: u32 = 600;
 const SHOW_ANYWAY_MS: u32 = 8000;
 const FETCH_LEAD_MS: u32 = 10_000;
 const RETRY_MS: u32 = 5000;
@@ -105,6 +107,9 @@ pub struct Saver {
     shown_since: u32,
     zoom_frame_at: u32,
     incoming: Tex,
+    previous: Tex,
+    ahead: Tex,
+    stepped_from: Option<(Tex, u32, u32, u32)>,
     swap_at: u32,
     leaving_at: Option<u32>,
     ask_at: Option<u32>,
@@ -190,6 +195,9 @@ impl Saver {
             shown_since: now,
             zoom_frame_at: now,
             incoming: Tex::default(),
+            previous: Tex::default(),
+            ahead: Tex::default(),
+            stepped_from: None,
             swap_at: 0,
             leaving_at: None,
             ask_at: fetching.then_some(now),
@@ -255,20 +263,64 @@ impl Saver {
             self.swap_at = now + self.photo_ms;
         }
         let crossfade = self.fade_ms(CROSSFADE_MS);
-        if self.incoming.tex != 0 && now >= self.swap_at + crossfade {
-            std::mem::swap(&mut self.shown, &mut self.incoming);
-            d.gfx.free(&mut self.incoming);
-            self.shown_since = self.swap_at;
-            self.swap_at = now + self.photo_ms;
-            self.ask_at = Some(self.next_ask());
+        if self.gone_back() && now >= self.swap_at {
+            self.step_forward(now, CROSSFADE_MS);
+        }
+        if !self.gone_back() && self.incoming.tex != 0 && now >= self.swap_at + crossfade {
+            self.take_incoming(d, now);
+        }
+        if self.stepped_from.is_some_and(|(_, _, at, ms)| now >= at + ms) {
+            self.stepped_from = None;
         }
         if self.leaving_at.is_none() && !self.asking && self.incoming.tex == 0 && self.ask_at.is_some_and(|at| now >= at) {
             self.ask(DESIGN_W as i32, DESIGN_H as i32);
         }
         let zoom_frame = self.zooms().then_some(self.zoom_frame_at.max(now + 1));
-        let mut next = [self.ask_at, (self.shown_at.is_none()).then_some(self.opened_at + SHOW_ANYWAY_MS), (self.incoming.tex != 0).then_some(self.swap_at), zoom_frame];
+        let step_end = self.stepped_from.map(|(_, _, at, ms)| at + ms);
+        let mut next = [self.ask_at, (self.shown_at.is_none()).then_some(self.opened_at + SHOW_ANYWAY_MS), (self.incoming.tex != 0 || self.gone_back()).then_some(self.swap_at), zoom_frame, step_end];
         next.sort();
         next.into_iter().flatten().find(|&at| at > now).map(|at| at - now)
+    }
+
+    fn take_incoming(&mut self, d: &mut Draw, now: u32) {
+        d.gfx.free(&mut self.previous);
+        self.previous = std::mem::take(&mut self.shown);
+        self.shown = std::mem::take(&mut self.incoming);
+        self.shown_since = self.swap_at;
+        self.swap_at = now + self.photo_ms;
+        self.ask_at = Some(self.next_ask());
+    }
+
+    fn gone_back(&self) -> bool {
+        self.ahead.tex != 0
+    }
+
+    fn step_back(&mut self, d: &mut Draw, now: u32) {
+        if !self.gone_back() && self.incoming.tex != 0 && now >= self.swap_at {
+            self.take_incoming(d, now);
+        }
+        if self.gone_back() || self.previous.tex == 0 {
+            return;
+        }
+        self.stepped_from = Some((self.shown, self.shown_since, now, self.fade_ms(STEP_MS)));
+        self.ahead = std::mem::replace(&mut self.shown, std::mem::take(&mut self.previous));
+        self.shown_since = now;
+        self.swap_at = now + self.photo_ms;
+        note!("saver: back to the last photo");
+    }
+
+    fn step_forward(&mut self, now: u32, ms: u32) {
+        if !self.gone_back() {
+            return;
+        }
+        self.stepped_from = Some((self.shown, self.shown_since, now, self.fade_ms(ms)));
+        self.previous = std::mem::replace(&mut self.shown, std::mem::take(&mut self.ahead));
+        self.shown_since = now;
+        self.swap_at = now + self.photo_ms;
+        if self.incoming.tex == 0 && !self.asking {
+            self.ask_at = Some(self.next_ask().max(now));
+        }
+        note!("saver: forward to the photo it came back from");
     }
 
     fn zooms(&self) -> bool {
@@ -292,10 +344,25 @@ impl Saver {
     pub fn let_go(&mut self, d: &mut Draw) {
         d.gfx.free(&mut self.shown);
         d.gfx.free(&mut self.incoming);
+        d.gfx.free(&mut self.previous);
+        d.gfx.free(&mut self.ahead);
+        self.stepped_from = None;
         let _ = std::fs::remove_file(showing_flag());
     }
 
-    pub fn key(&mut self, now: u32) -> Outcome {
+    pub fn key(&mut self, d: &mut Draw, key: Key, now: u32) -> Outcome {
+        if self.shown.tex != 0 && self.leaving_at.is_none() {
+            match key {
+                Key::Left => self.step_back(d, now),
+                Key::Right => self.step_forward(now, STEP_MS),
+                _ => return self.close_on_key(now),
+            }
+            return Outcome::Stay;
+        }
+        self.close_on_key(now)
+    }
+
+    fn close_on_key(&mut self, now: u32) -> Outcome {
         if self.shown_at.is_none() || self.setup.reduce_motion {
             return Outcome::Close;
         }
@@ -326,13 +393,13 @@ impl Saver {
 
     pub fn moving(&self, now: u32) -> bool {
         let fading_in = self.shown_at.is_some_and(|at| now.wrapping_sub(at) < self.fade_ms(FADE_IN_MS) + 50);
-        let crossfading = self.incoming.tex != 0 && now >= self.swap_at;
-        fading_in || crossfading || self.leaving_at.is_some()
+        let crossfading = !self.gone_back() && self.incoming.tex != 0 && now >= self.swap_at;
+        fading_in || crossfading || self.stepped_from.is_some() || self.leaving_at.is_some()
     }
 
     #[cfg(feature = "dev")]
     pub fn where_now(&self, now: u32) -> serde_json::Value {
-        serde_json::json!({"screen": "saver", "focused": [], "alone": self.setup.alone, "showing": self.shown_at.is_some(), "leaving": self.leaving_at.is_some(), "next_in_ms": self.swap_at.saturating_sub(now), "photos_held": [self.shown.tex != 0, self.incoming.tex != 0]})
+        serde_json::json!({"screen": "saver", "focused": [], "alone": self.setup.alone, "showing": self.shown_at.is_some(), "leaving": self.leaving_at.is_some(), "next_in_ms": self.swap_at.saturating_sub(now), "photos_held": [self.shown.tex != 0, self.incoming.tex != 0], "gone_back": self.gone_back(), "can_go_back": self.previous.tex != 0})
     }
 
     pub fn draw(&mut self, d: &mut Draw, now: u32, over_home: bool) {
@@ -356,7 +423,13 @@ impl Saver {
         if self.shown.tex != 0 {
             self.zoomed(self.shown, self.shown_since, now, scene, d);
         }
-        if self.incoming.tex != 0 && now >= self.swap_at {
+        if let Some((from, since, at, ms)) = self.stepped_from {
+            let left = 1.0 - ease(now.saturating_sub(at) as f32 / ms as f32);
+            if left > 0.0 {
+                self.zoomed(from, since, now, scene * left, d);
+            }
+        }
+        if !self.gone_back() && self.incoming.tex != 0 && now >= self.swap_at {
             let cross = ease(now.saturating_sub(self.swap_at) as f32 / self.fade_ms(CROSSFADE_MS) as f32);
             self.zoomed(self.incoming, self.swap_at, now, scene * cross, d);
         }
