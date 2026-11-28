@@ -19,7 +19,7 @@ Something moving sideways, like focus between the top buttons, is a bead of wate
 - **Home row:** Sam prefers the old motion. No change.
 - **Folders:** built at the lab's defaults, untuned, because Sam has no folders.
 - **Guide:** not tuned yet.
-- **Messages:** signed off in the lab, not built yet. Below.
+- **Messages:** signed off in the lab and built in `native/lumen/src/message.rs` (`msg_*` look values). Below.
 
 ## Messages
 

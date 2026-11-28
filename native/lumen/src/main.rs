@@ -16,6 +16,7 @@ mod guide;
 mod home;
 mod lab;
 mod liquid;
+mod message;
 mod live;
 mod livetv;
 mod inputs;
@@ -1109,7 +1110,7 @@ impl App {
             return moving;
         }
         if let Some(guide) = &self.guide {
-            return guide.moving(now) || self.home.toast_showing(now);
+            return guide.moving(now) || self.home.toast_showing();
         }
         if self.side == Some(side_apps::Side::Dock) {
             return self.home.moving(now);
@@ -1118,10 +1119,10 @@ impl App {
             return self.panel.as_ref().is_some_and(|p| p.moving(now));
         }
         if let Some(screen) = &self.screen {
-            return screen.moving(now) || self.home.toast_showing(now);
+            return screen.moving(now) || self.home.toast_showing();
         }
         if let Some(lab) = &self.lab {
-            return lab.moving() || self.home.moving(now) || self.home.toast_showing(now);
+            return lab.moving() || self.home.moving(now) || self.home.toast_showing();
         }
         self.home.moving(now) || self.panel.as_ref().is_some_and(|p| p.moving(now))
     }

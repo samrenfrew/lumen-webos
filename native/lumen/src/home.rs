@@ -90,7 +90,6 @@ const FOLDER_TILE_GAP: f32 = 24.0;
 const FOLDER_COLUMNS: usize = 3;
 const FOLDER_ROW_STEP: f32 = 176.0;
 const FOLDER_PRESETS: [&str; 3] = ["Games", "Tools", "Media"];
-const TOAST_MS: u32 = 3500;
 pub const DOCK_DROP_MS: f32 = 350.0;
 pub const HOLD_MS: u32 = 600;
 pub const GUIDE_TILE: &str = "livetv:guide";
@@ -130,7 +129,7 @@ const MENU_NAME: Style = Style { px: 22, weight: "600", spacing_em: 0.0, feature
 const MENU_WARN: Style = Style { ink: [1.0, 0.36, 0.32], ..MENU_NAME };
 const FOLDER_TITLE: Style = Style { px: 32, weight: "600", spacing_em: -0.02, feature: "", ink: INK_ON_PHOTO, shadows: &[] };
 const FOLDER_LABEL: Style = Style { px: 22, weight: "600", spacing_em: -0.015, feature: "", ink: INK_ON_PHOTO, shadows: &LABEL_SHADOW };
-const TOAST: Style = Style { px: 26, weight: "400", spacing_em: 0.0, feature: "", ink: [0.667, 0.667, 0.667], shadows: &[] };
+const TOAST: Style = Style { px: 26, weight: "500", spacing_em: 0.0, feature: "", ink: INK_ON_PHOTO, shadows: &TEXT_SHADOW };
 const TOAST_ERROR: Style = Style { ink: [0.878, 0.337, 0.31], ..TOAST };
 const ROW_TITLE: Style = Style { px: 26, weight: "600", spacing_em: -0.01, feature: "", ink: INK_ON_PHOTO, shadows: &ROW_TITLE_SHADOW };
 const INFO_LINE: Style = Style { px: 22, weight: "500", spacing_em: 0.0, feature: "", ink: WHITE, shadows: &INFO_SHADOW };
@@ -295,7 +294,8 @@ pub struct Home {
     pub hide_names: bool,
     pub open_apps: Vec<String>,
     pub unix_now: u64,
-    toast: Option<(String, bool, u32)>,
+    toast: Option<crate::message::Message>,
+    pub look_for_toast: crate::look::Look,
     focus_changed: bool,
     mv: Move,
     pub last_move: String,
@@ -544,6 +544,7 @@ impl Home {
             open_apps: Vec::new(),
             unix_now: 0,
             toast: None,
+            look_for_toast: crate::look::Look::defaults(),
             focus_changed: false,
             mv: Move::default(),
             last_move: String::new(),
@@ -799,7 +800,10 @@ impl Home {
     }
 
     pub fn toast(&mut self, text: &str, error: bool, now: u32) {
-        self.toast = Some((text.to_string(), error, now.wrapping_add(TOAST_MS)));
+        match self.toast.as_mut() {
+            Some(showing) => showing.replace(text, error, now),
+            None => self.toast = Some(crate::message::Message::new(text, error, &self.look_for_toast, now)),
+        }
     }
 
     fn animate_to_state(&mut self, d: &Draw, was_lower: bool, was_shift: f32, now: u32) {
@@ -1267,7 +1271,7 @@ impl Home {
             || self.top_label.busy(now)
             || self.folder_motion.busy(now)
             || (self.moving.is_some() && !self.reduce_motion)
-            || self.toast.as_ref().is_some_and(|(_, _, until)| (until.wrapping_sub(now) as i32) > -300)
+            || self.toast.is_some()
     }
 
     pub fn where_now(&self) -> Value {
@@ -1900,8 +1904,8 @@ impl Home {
         d.gfx.quad(&d.p.dim, 0.0, 0.0, DESIGN_W, DESIGN_H);
     }
 
-    pub fn toast_showing(&self, now: u32) -> bool {
-        self.toast.as_ref().is_some_and(|(_, _, until)| (until.wrapping_sub(now) as i32) > -300)
+    pub fn toast_showing(&self) -> bool {
+        self.toast.is_some()
     }
 
     pub fn toast_over(&mut self, d: &mut Draw, now: u32) {
@@ -1913,22 +1917,18 @@ impl Home {
     }
 
     fn draw_toast(&mut self, d: &mut Draw, now: u32) {
-        let Some((text, error, until)) = self.toast.clone() else { return };
-        let left = until.wrapping_sub(now) as i32;
-        if left <= -300 {
+        self.look_for_toast = d.look.clone();
+        let Some(message) = self.toast.as_mut() else { return };
+        let style = if message.error { &TOAST_ERROR } else { &TOAST };
+        let Some(t) = d.text(&message.text, style) else { return };
+        let Some((frame, alpha)) = message.frame((t.advance + 56.0) / 2.0, &d.look, self.reduce_motion, now) else {
             self.toast = None;
             return;
+        };
+        d.liquid_glass(&frame.shapes(alpha), &[], 1.0, d.look.msg_merge);
+        if frame.ink > 0.003 {
+            t.draw(d, crate::message::CX - t.advance / 2.0, crate::message::CY + 9.0, frame.ink);
         }
-        let alpha = if left < 0 { 1.0 + left as f32 / 300.0 } else { 1.0 };
-        let Some(t) = d.text(&text, if error { &TOAST_ERROR } else { &TOAST }) else { return };
-        let (w, h) = (t.advance + 56.0, 26.0 * 1.2 + 28.0);
-        let (x, y) = (DESIGN_W / 2.0 - w / 2.0, DESIGN_H - 56.0 - h);
-        d.p.fill.activate();
-        d.p.fill.set4(c"u_box", x, y, w, h);
-        d.p.fill.set1(c"u_radius", h / 2.0);
-        d.p.fill.set4(c"u_ink", 1.0, 1.0, 1.0, 0.18 * alpha);
-        d.gfx.quad(&d.p.fill, x, y, w, h);
-        t.draw(d, x + 28.0, y + 14.0 + 26.0 * 0.95, alpha);
     }
 
     pub fn draw(&mut self, d: &mut Draw, now: u32) {

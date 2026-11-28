@@ -41,6 +41,12 @@ Add new items here, with the branch and what to check. Delete an item once Sam h
       take keys at once (a merged-glass version lagged and was dropped; each row is its own glass now), the buttons and rows look
       glassier (`cc_glass_depth`, `cc_glass_bend`), and Inputs opens from its button. Timings are `cc_*` look values.
 
+- [ ] Messages drop in at the top (2026-11-28, branch `native`, built, not yet on the TV as it was in standby;
+      `docs/plans/liquid-motion.md`). A bead falls from the top edge, lands between the clock and the top buttons and spreads into
+      the message, which stays 4 s, draws back into the bead and lifts off the top. A second message waits for the first to leave.
+      Check: it keeps up on the TV, the words read well on the glass, and over the Guide and Settings it still looks right.
+      Timings are `msg_*` look values.
+
 - [ ] Folders grow out of their tile (2026-11-28, branch `native`, not yet on the TV; the Motion Lab's proposed folder motion,
       untuned, and unchecked because Sam has no folders). The panel widens before it grows tall, the apps inside arrive one after
       another, and Back shrinks it back into the tile. Plain glass, no liquid. Timings are `folder_*` look values.

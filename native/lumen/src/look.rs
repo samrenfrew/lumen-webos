@@ -99,6 +99,15 @@ look! {
     folder_stagger_ms = 40.0, 0.0, 500.0;
     folder_ink_wait_ms = 150.0, 0.0, 2000.0;
     folder_close_ms = 380.0, 1.0, 3000.0;
+    msg_bead = 0.6, 0.1, 1.0;
+    msg_fall_ms = 260.0, 1.0, 3000.0;
+    msg_spread_ms = 460.0, 1.0, 3000.0;
+    msg_spread_bounce = 0.38, 0.0, 0.95;
+    msg_squash_ms = 60.0, 0.0, 1000.0;
+    msg_splash = 0.1, 0.0, 2.0;
+    msg_ink_wait_ms = 140.0, 0.0, 2000.0;
+    msg_merge = 28.0, 0.5, 60.0;
+    msg_hold_ms = 4000.0, 500.0, 20000.0;
     edge_shape = 2.0, 1.0, 8.0;
     magnify = 0.0, -0.5, 0.5;
     specular = 0.0, 0.0, 2.0;
