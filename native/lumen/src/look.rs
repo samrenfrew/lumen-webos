@@ -79,6 +79,8 @@ look! {
     cc_close_ms = 360.0, 1.0, 3000.0;
     cc_close_bounce = 0.0, 0.0, 0.95;
     cc_pinch_ms = 50.0, 0.0, 1000.0;
+    cc_glass_depth = 0.8, 0.1, 1.0;
+    cc_glass_bend = 1.4, 0.0, 4.0;
     row_lift_ms = 320.0, 1.0, 3000.0;
     row_lift_bounce = 0.35, 0.0, 0.95;
     row_press_depth = 0.07, 0.0, 1.0;

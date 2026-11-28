@@ -248,6 +248,7 @@ uniform vec3 u_bend;
 uniform vec4 u_shape;
 uniform vec4 u_light;
 uniform vec2 u_side;
+uniform vec2 u_depth;
 void main() {
   vec2 hs = u_box.zw * 0.5;
   vec2 p = v_px - (u_box.xy + hs);
@@ -260,11 +261,11 @@ void main() {
   vec3 seen;
   if (u_bend.x == 0.0 && u_shape.y == 0.0) seen = texture2D(u_glass, v_uv).rgb;
   else {
-    float bezel = min(u_bend.z, 0.5 * min(hs.x, hs.y));
+    float bezel = min(u_bend.z, u_depth.x * min(hs.x, hs.y));
     float side = abs(n.x);
     float e = clamp(1.0 + d / (bezel * mix(1.0, u_side.x, side)), 0.0, 1.0);
     float lift = 1.0 - pow(max(1.0 - pow(e, u_shape.x), 0.0), 1.0 / u_shape.x);
-    vec2 off = (-n * lift * mix(1.0, u_side.y, side) * u_bend.x * bezel / u_bend.z - p * u_shape.y) / vec2(1920.0, 1080.0);
+    vec2 off = (-n * lift * mix(1.0, u_side.y, side) * u_bend.x * u_depth.y * bezel / u_bend.z - p * u_shape.y) / vec2(1920.0, 1080.0);
     seen = vec3(texture2D(u_glass, v_uv + off * (1.0 + u_bend.y)).r, texture2D(u_glass, v_uv + off).g, texture2D(u_glass, v_uv + off * (1.0 - u_bend.y)).b);
   }
   float grey = dot(seen, vec3(0.299, 0.587, 0.114));

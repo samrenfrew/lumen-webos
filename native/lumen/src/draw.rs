@@ -344,7 +344,12 @@ impl Draw {
     }
 
     pub fn glass(&self, g: &Glass) {
+        self.glass_bent(g, 0.5, 1.0);
+    }
+
+    pub fn glass_bent(&self, g: &Glass, depth: f32, bend: f32) {
         let p = &self.p.glass;
+        p.set2(c"u_depth", depth, bend);
         p.bind(0, c"u_glass", self.glass_backdrop.tex);
         p.set4(c"u_box", g.x, g.y, g.w, g.h);
         let blur = if self.see_through { 0.0 } else if self.liquid { 1.0 } else { g.blur };
