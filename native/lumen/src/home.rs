@@ -1,4 +1,5 @@
 use crate::anim::{Anim, Spring, EASE, EASE_OUT, EASE_SCROLL, EASE_VEIL};
+use crate::tile_motion::{Axis, TileMotion};
 use crate::liquid::{Bead, Bridge, Fall, Rect};
 use crate::apps::background_of;
 use crate::folder::{Box2, FolderMotion};
@@ -226,6 +227,7 @@ struct Tile {
     app: Shown,
     bg: [f32; 3],
     focus: Anim,
+    motion: TileMotion,
 }
 
 struct LiveTile {
@@ -281,6 +283,8 @@ pub struct Home {
     veil_fade: Anim,
     drop: Anim,
     rows_at: Vec<Anim>,
+    row_pull: Spring,
+    pulled_row: usize,
     shine_x: Anim,
     shine_alpha: Anim,
     status_alpha: Anim,
@@ -530,6 +534,8 @@ impl Home {
             veil_fade: Anim::still(0.0),
             drop: Anim::still(0.0),
             rows_at: Vec::new(),
+            row_pull: Spring::still(0.0),
+            pulled_row: 0,
             shine_x: Anim::still(tile_centre(0)),
             shine_alpha: Anim::still(0.0),
             status_alpha: Anim::still(1.0),
@@ -657,7 +663,7 @@ impl Home {
         d.let_go(|key| key.starts_with("tile:") || key.starts_with("icon:"));
         self.cols = cols;
         self.bar_count = bar_count;
-        self.tiles = apps.into_iter().map(|app| Tile { bg: app.color.unwrap_or(if app.inside.is_some() { FOLDER_COLOUR } else { TILE_WITHOUT_COLOUR }), app, focus: Anim::still(0.0) }).collect();
+        self.tiles = apps.into_iter().map(|app| Tile { bg: app.color.unwrap_or(if app.inside.is_some() { FOLDER_COLOUR } else { TILE_WITHOUT_COLOUR }), app, focus: Anim::still(0.0), motion: TileMotion::still(0.0) }).collect();
         let kept = focused_id.and_then(|id| self.tiles.iter().position(|tile| tile.app.id == id));
         let near = || {
             let (row, col) = old_place;
@@ -681,7 +687,7 @@ impl Home {
     }
 
     fn folder_tiles(tile: &Tile) -> Vec<Tile> {
-        tile.app.inside.clone().unwrap_or_default().into_iter().map(|app| Tile { bg: app.color.unwrap_or(TILE_WITHOUT_COLOUR), app, focus: Anim::still(0.0) }).collect()
+        tile.app.inside.clone().unwrap_or_default().into_iter().map(|app| Tile { bg: app.color.unwrap_or(TILE_WITHOUT_COLOUR), app, focus: Anim::still(0.0), motion: TileMotion::still(0.0) }).collect()
     }
 
     fn focused_tile(&self) -> bool {
@@ -769,7 +775,7 @@ impl Home {
         let slid = if lower { 1.0 } else { 0.0 };
         let shown = self.focused_tile();
         for (at, tile) in self.tiles.iter_mut().enumerate() {
-            tile.focus.set(if shown && at == self.focus { 1.0 } else { 0.0 });
+            tile.motion = TileMotion::still(if shown && at == self.focus { 1.0 } else { 0.0 });
         }
         let (row, col) = self.place_of(self.focus);
         self.shift.set(if lower { self.shift_for(row) } else { 0.0 });
@@ -812,8 +818,9 @@ impl Home {
         let slid = if lower { 1.0 } else { 0.0 };
         let shown = self.focused_tile();
         let focus_ms = self.ms(look.focus_ms);
+        let reduce_motion = self.reduce_motion;
         for (at, tile) in self.tiles.iter_mut().enumerate() {
-            tile.focus.go(if shown && at == self.focus { 1.0 } else { 0.0 }, focus_ms, &EASE_OUT, now);
+            tile.motion.lift_to(if shown && at == self.focus { 1.0 } else { 0.0 }, look, reduce_motion, now);
         }
         for (at, pill) in self.top.iter_mut().enumerate() {
             let want = if self.engaged && self.zone == Zone::Top && at == self.top_index { 1.0 } else { 0.0 };
@@ -911,7 +918,11 @@ impl Home {
     pub fn key(&mut self, d: &Draw, key: Key, now: u32) -> Option<Action> {
         let (was_lower, was_shift) = (self.lower(), self.shift.to_value());
         let was_top = (self.engaged && self.zone == Zone::Top).then_some(self.top_index);
+        let was_in_rows = self.in_rows().then_some(self.focus);
         let action = self.react(key);
+        if let Some(from) = was_in_rows.filter(|_| !self.reduce_motion) {
+            self.tile_moved(from, key, &d.look, now);
+        }
         if let Some(from) = was_top.filter(|_| self.zone == Zone::Top && !self.reduce_motion) {
             self.top_moved(from, key, &d.look, now);
         }
@@ -921,6 +932,37 @@ impl Home {
         self.focus_changed = false;
         self.animate_to_state(d, was_lower, was_shift, now);
         action
+    }
+
+    fn in_rows(&self) -> bool {
+        self.engaged && self.zone == Zone::Rows && !self.in_live && self.moving.is_none() && self.focus < self.tiles.len()
+    }
+
+    fn tile_moved(&mut self, from: usize, key: Key, look: &crate::look::Look, now: u32) {
+        if key == Key::Ok {
+            if let Some(tile) = self.tiles.get_mut(from) {
+                tile.motion.pressed(look, now);
+            }
+            return;
+        }
+        let (axis, toward) = match key {
+            Key::Left => (Axis::Across, -1.0),
+            Key::Right => (Axis::Across, 1.0),
+            Key::Up => (Axis::Down, -1.0),
+            Key::Down => (Axis::Down, 1.0),
+            _ => return,
+        };
+        if self.in_rows() && self.focus != from {
+            self.tiles[self.focus].motion.arrived(axis, toward, look, now);
+        } else if self.in_rows() && axis == Axis::Across {
+            self.pulled_row = self.place_of(from).0;
+            self.row_pull.kick(toward * look.row_end_pull, 420.0, look.row_end_bounce, now);
+            self.tiles[from].motion.hit_the_end(axis, toward, look, now);
+        }
+    }
+
+    fn pull_x(&self, row: usize, now: u32) -> f32 {
+        if row == self.pulled_row { self.row_pull.at(now) } else { 0.0 }
     }
 
     fn react(&mut self, key: Key) -> Option<Action> {
@@ -1261,7 +1303,8 @@ impl Home {
         let anims = [&self.wallpaper_fade, &self.shift, &self.sleep, &self.veil_fade, &self.drop, &self.shine_x, &self.shine_alpha, &self.status_alpha, &self.panel_alpha];
         anims.iter().any(|a| a.busy(now))
             || self.rows_at.iter().any(|a| a.busy(now))
-            || self.tiles.iter().any(|t| t.focus.busy(now))
+            || self.tiles.iter().any(|t| t.motion.busy(now))
+            || self.row_pull.busy(now)
             || self.live.iter().any(|l| l.tile.focus.busy(now))
             || self.live_offset.busy(now)
             || self.preview_loading.is_some()
@@ -1441,20 +1484,21 @@ impl Home {
     fn tile_focus(&self, at: usize, now: u32) -> f32 {
         match self.lab {
             Some(focused) => if focused && at == self.focus { 1.0 } else { 0.0 },
-            None => self.tiles[at].focus.at(now),
+            None => self.tiles[at].motion.lift.at(now),
         }
     }
 
     fn tile_box(&self, at: usize, now: u32) -> (f32, f32, f32, f32, f32) {
         let (row, col) = self.place_of(at);
         let f = self.tile_focus(at, now);
-        let left = tile_left(col);
+        let left = tile_left(col) + self.pull_x(row, now);
         let top = row_top(row) + self.row_offset(row, now);
         let lifting = self.moving.as_ref().is_some_and(|id| *id == self.tiles[at].app.id);
         let scale = if lifting { LIFT_MOVING } else { 1.0 + ((if row > 0 { LIFT_GRID } else { LIFT_BAR }) - 1.0) * f };
         let rise = if lifting { MOVING_RISE } else { LIFT_RISE * f * scale };
         let (w, h) = (TILE_W * scale, TILE_H * scale);
-        (left + TILE_W / 2.0 - w / 2.0, top + TILE_H / 2.0 - rise - h / 2.0, w, h, f)
+        let (x, y, w, h) = self.tiles[at].motion.shape((left + TILE_W / 2.0 - w / 2.0, top + TILE_H / 2.0 - rise - h / 2.0, w, h), now);
+        (x, y, w, h, f.clamp(0.0, 1.0))
     }
 
     fn draw_tile(&self, d: &Draw, at: usize, resting: Tex, icon: Tex, now: u32) {
@@ -1462,10 +1506,10 @@ impl Home {
         let (row, col) = self.place_of(at);
         let lifting = self.moving.as_ref().is_some_and(|id| *id == tile.app.id);
         let (x, y, w, h, f) = self.tile_box(at, now);
-        if f <= 0.0 && !lifting {
+        if f <= 0.0 && !lifting && tile.motion.resting(now) {
             let top = row_top(row) + self.row_offset(row, now);
             let (rw, rh) = (TILE_W + 2.0 * TILE_MARGIN, TILE_H + 2.0 * TILE_MARGIN);
-            return d.picture(resting, tile_left(col) - TILE_MARGIN, top - TILE_MARGIN, rw, rh, 1.0);
+            return d.picture(resting, tile_left(col) + self.pull_x(row, now) - TILE_MARGIN, top - TILE_MARGIN, rw, rh, 1.0);
         }
         let lifted = if row > 0 { SHADOW_GRID } else { SHADOW_BAR };
         let shadow = shaded([0, 1, 2].map(|i| SHADOW_REST[i] + (lifted[i] - SHADOW_REST[i]) * f.max(if lifting { 1.0 } else { 0.0 })), if row > 0 { d.look.grid_shadow } else { 1.0 });
@@ -1541,7 +1585,7 @@ impl Home {
                 continue;
             }
             let col = self.place_of(at).1;
-            let (cx, cy) = (tile_centre(col), row_top(row) + self.row_offset(row, now) - BAR_ABOVE_TILES / 2.0);
+            let (cx, cy) = (tile_centre(col) + self.pull_x(row, now), row_top(row) + self.row_offset(row, now) - BAR_ABOVE_TILES / 2.0);
             d.fill(cx - OPEN_DOT / 2.0 - 3.0, cy - OPEN_DOT / 2.0 - 3.0, OPEN_DOT + 6.0, OPEN_DOT + 6.0, OPEN_DOT / 2.0 + 3.0, [0.0, 0.0, 0.0, 0.2 * shown]);
             d.fill(cx - OPEN_DOT / 2.0, cy - OPEN_DOT / 2.0, OPEN_DOT, OPEN_DOT, OPEN_DOT / 2.0, [1.0, 1.0, 1.0, 0.92 * shown]);
         }
@@ -1555,7 +1599,7 @@ impl Home {
             if self.place_of(at).0 != row {
                 continue;
             }
-            let f = self.tiles[at].focus.at(now);
+            let f = self.tile_focus(at, now).clamp(0.0, 1.0);
             if f <= 0.0 {
                 continue;
             }
@@ -1564,7 +1608,7 @@ impl Home {
             let baseline = top + if row == 0 { BAR_LABEL_BELOW } else { GRID_LABEL_BELOW - GRID_LABEL_RISE * f };
             let title = self.tiles[at].app.title.clone();
             if let Some(text) = d.text(&title, &TILE_LABEL) {
-                text.draw(d, tile_centre(col) - text.advance / 2.0, baseline, f);
+                text.draw(d, tile_centre(col) + self.pull_x(row, now) - text.advance / 2.0, baseline, f);
             }
         }
     }
@@ -2080,7 +2124,7 @@ impl Home {
                     d.let_go(|key| key == icon_key(&id) || key == tile_key(&id) || key.starts_with(&format!("{}:", tile_key(&id))));
                     let color = (id != GUIDE_TILE).then(|| crate::card::colour_of(&s.name));
                     let title = if id == GUIDE_TILE { "Guide".to_string() } else { s.name.clone() };
-                    Tile { bg: color.unwrap_or(TILE_WITHOUT_COLOUR), app: Shown { id, title, icon_file: s.logo.clone(), glyph: None, color, inside: None }, focus: Anim::still(0.0) }
+                    Tile { bg: color.unwrap_or(TILE_WITHOUT_COLOUR), app: Shown { id, title, icon_file: s.logo.clone(), glyph: None, color, inside: None }, focus: Anim::still(0.0), motion: TileMotion::still(0.0) }
                 }
             };
             self.live.push(LiveTile { shown: s, tile });
@@ -2381,7 +2425,7 @@ mod tests {
     #[test]
     fn the_first_key_only_wakes_the_focus_and_up_from_the_bar_reaches_the_top_buttons() {
         let mut home = Home::new();
-        home.tiles = ["a", "b", "c"].iter().map(|id| Tile { app: app(id), bg: [0.0; 3], focus: Anim::still(0.0) }).collect();
+        home.tiles = ["a", "b", "c"].iter().map(|id| Tile { app: app(id), bg: [0.0; 3], focus: Anim::still(0.0), motion: TileMotion::still(0.0) }).collect();
         home.bar_count = 3;
         assert_eq!(home.react(Key::Ok), None);
         assert!(home.engaged);
@@ -2397,7 +2441,7 @@ mod tests {
     #[test]
     fn hold_ok_lifts_an_app_and_the_arrows_ask_to_move_it() {
         let mut home = Home::new();
-        home.tiles = ["a", "b", "c"].iter().map(|id| Tile { app: app(id), bg: [0.0; 3], focus: Anim::still(0.0) }).collect();
+        home.tiles = ["a", "b", "c"].iter().map(|id| Tile { app: app(id), bg: [0.0; 3], focus: Anim::still(0.0), motion: TileMotion::still(0.0) }).collect();
         home.bar_count = 3;
         home.engaged = true;
         home.moving = Some("b".into());
@@ -2410,7 +2454,7 @@ mod tests {
     #[test]
     fn uninstall_takes_a_second_ok() {
         let mut home = Home::new();
-        home.tiles = vec![Tile { app: app("bbc.iplayer.3.0"), bg: [0.0; 3], focus: Anim::still(0.0) }];
+        home.tiles = vec![Tile { app: app("bbc.iplayer.3.0"), bg: [0.0; 3], focus: Anim::still(0.0), motion: TileMotion::still(0.0) }];
         home.bar_count = 1;
         home.engaged = true;
         home.moving = Some("bbc.iplayer.3.0".into());
@@ -2422,7 +2466,7 @@ mod tests {
     #[test]
     fn the_pointer_finds_the_tile_or_top_button_under_it_and_nothing_between() {
         let mut home = Home::new();
-        home.tiles = ["a", "b", "c", "d", "e", "f", "g"].iter().map(|id| Tile { app: app(id), bg: [0.0; 3], focus: Anim::still(0.0) }).collect();
+        home.tiles = ["a", "b", "c", "d", "e", "f", "g"].iter().map(|id| Tile { app: app(id), bg: [0.0; 3], focus: Anim::still(0.0), motion: TileMotion::still(0.0) }).collect();
         home.bar_count = 6;
         assert_eq!(home.hit(tile_centre(1), BAR_TILES_TOP + 70.0, 0), Some((Zone::Rows, 1)));
         assert_eq!(home.hit(tile_centre(0), FIRST_GRID_TOP + 70.0, 0), Some((Zone::Rows, 6)));
@@ -2450,10 +2494,10 @@ mod tests {
     #[test]
     fn down_from_the_last_row_reaches_live_tv_where_ok_opens_the_guide_or_a_channel() {
         let mut home = Home::new();
-        home.tiles = ["a", "b", "c"].iter().map(|id| Tile { app: app(id), bg: [0.0; 3], focus: Anim::still(0.0) }).collect();
+        home.tiles = ["a", "b", "c"].iter().map(|id| Tile { app: app(id), bg: [0.0; 3], focus: Anim::still(0.0), motion: TileMotion::still(0.0) }).collect();
         home.bar_count = 3;
         let shown = |id: &str| LiveShown { id: id.into(), number: String::new(), name: id.into(), logo: None, now: None, next: None, loading: false };
-        home.live = [GUIDE_TILE, "1_41_1"].iter().map(|id| LiveTile { shown: shown(id), tile: Tile { app: app(id), bg: [0.0; 3], focus: Anim::still(0.0) } }).collect();
+        home.live = [GUIDE_TILE, "1_41_1"].iter().map(|id| LiveTile { shown: shown(id), tile: Tile { app: app(id), bg: [0.0; 3], focus: Anim::still(0.0), motion: TileMotion::still(0.0) } }).collect();
         home.engaged = true;
         home.react(Key::Right);
         home.react(Key::Down);

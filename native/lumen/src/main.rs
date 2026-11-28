@@ -35,6 +35,7 @@ mod side_apps;
 mod shaders;
 mod store;
 mod text;
+mod tile_motion;
 mod tvcontrols;
 mod thumbs;
 mod util;

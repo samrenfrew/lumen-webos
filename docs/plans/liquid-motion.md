@@ -16,7 +16,12 @@ Something moving sideways, like focus between the top buttons, is a bead of wate
 - **Control Center lists:** Sam likes the Sound list pouring out of its button, with the widening and the rows playing at the same
   time. On the TV the merged-glass version, seven shapes over a big area, lagged badly. The TV's graphics chip copes with the liquid
   on small areas like the top buttons, not on big ones. Each row is now its own glass (`PLAN.md`, Verify).
-- **Home row:** Sam prefers the old motion. No change.
+- **Home row and the full page of apps:** Sam first kept the old motion, then asked for the lab's version, built in
+  `native/lumen/src/tile_motion.rs`. The focused tile rises on a spring (`row_lift_ms` 320, `row_lift_bounce` 0.35) and stretches
+  back toward the tile focus came from, sideways along a row and upward or downward between rows of the full page (`row_stretch`
+  0.2, `row_stretch_ms` 420). Pressing past the end of a row pulls the row 10 px and it springs back (`row_end_pull`,
+  `row_end_bounce` 0.4). OK squashes the tile (`row_press_depth` 0.2, `row_press_ms` 380, `row_press_bounce` 0.45). The press depth
+  is shared with the top buttons, as in the lab. Live TV channel tiles keep the old motion.
 - **Folders:** built at the lab's defaults, untuned, because Sam has no folders.
 - **Guide:** not tuned yet.
 - **Messages:** signed off in the lab and built in `native/lumen/src/message.rs` (`msg_*` look values). Below.
