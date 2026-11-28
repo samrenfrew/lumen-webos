@@ -1,4 +1,5 @@
-use crate::anim::{Anim, EASE, EASE_OUT, EASE_SCROLL, EASE_VEIL};
+use crate::anim::{Anim, Spring, EASE, EASE_OUT, EASE_SCROLL, EASE_VEIL};
+use crate::liquid::{Bead, Bridge, Fall, Rect};
 use crate::apps::background_of;
 use crate::draw::{decoded, Decoded, Draw, Glass, Plate, Style};
 use crate::ffi::*;
@@ -58,10 +59,11 @@ const MONOGRAM_PX: i32 = 92;
 const BAR_LABEL_BELOW: f32 = 169.0;
 const GRID_LABEL_BELOW: f32 = 191.5;
 const GRID_LABEL_RISE: f32 = 4.5;
-const PILL: f32 = 58.0;
+pub const PILL: f32 = 58.0;
 const PILL_GAP: f32 = 16.0;
 const PILL_TOP: f32 = 64.0;
 const PILL_LIFT: f32 = 1.14;
+pub const CC_LANDING_Y: f32 = 160.0;
 const PILL_LABEL_BASELINE: f32 = 166.0;
 const PILLS_RIGHT: f32 = DESIGN_W - ROWS_EDGE - PILL_GAP;
 const CAPTION_RIGHT: f32 = 1779.0;
@@ -252,7 +254,12 @@ pub struct Home {
     engaged: bool,
     zone: Zone,
     top_index: usize,
-    top_focus: [Anim; 3],
+    top: [Bead; 3],
+    top_bridge: Option<Bridge>,
+    top_fall: Option<Fall>,
+    top_label: Spring,
+    panel_was: bool,
+    panel_pill: usize,
     moving: Option<String>,
     menu: Menu,
     folder: Option<(String, Vec<Tile>)>,
@@ -494,7 +501,12 @@ impl Home {
             engaged: false,
             zone: Zone::Rows,
             top_index: 0,
-            top_focus: [Anim::still(0.0); 3],
+            top: [Bead::still(0.0); 3],
+            top_bridge: None,
+            top_fall: None,
+            top_label: Spring::still(1.0),
+            panel_was: false,
+            panel_pill: 0,
             moving: None,
             menu: Menu { from_folder: false, folders: false, confirm: false, index: 0, anchor: None },
             folder: None,
@@ -768,8 +780,8 @@ impl Home {
         self.shine_x.set(tile_centre(col));
         self.shine_alpha.set(if shown && row == 0 { 1.0 } else { 0.0 });
         self.status_alpha.set(1.0 - slid);
-        for (at, pill) in self.top_focus.iter_mut().enumerate() {
-            pill.set(if self.engaged && self.zone == Zone::Top && at == self.top_index { 1.0 } else { 0.0 });
+        for (at, pill) in self.top.iter_mut().enumerate() {
+            *pill = Bead::still(if self.engaged && self.zone == Zone::Top && at == self.top_index { 1.0 } else { 0.0 });
         }
         self.panel_alpha.set(if matches!(self.zone, Zone::Menu | Zone::Folder) { 1.0 } else { 0.0 });
     }
@@ -796,8 +808,12 @@ impl Home {
         for (at, tile) in self.tiles.iter_mut().enumerate() {
             tile.focus.go(if shown && at == self.focus { 1.0 } else { 0.0 }, focus_ms, &EASE_OUT, now);
         }
-        for (at, pill) in self.top_focus.iter_mut().enumerate() {
-            pill.go(if self.engaged && self.zone == Zone::Top && at == self.top_index { 1.0 } else { 0.0 }, focus_ms, &EASE_OUT, now);
+        for (at, pill) in self.top.iter_mut().enumerate() {
+            let want = if self.engaged && self.zone == Zone::Top && at == self.top_index { 1.0 } else { 0.0 };
+            if pill.lift.target() != want {
+                let ms = if self.reduce_motion { 1.0 } else if want > 0.0 { look.row_lift_ms } else { look.row_lift_ms * 0.7 };
+                pill.lift.to(want, ms, if want > 0.0 { look.row_lift_bounce } else { 0.0 }, now);
+            }
         }
         let live_shown = self.live_focused();
         for (at, live) in self.live.iter_mut().enumerate() {
@@ -887,7 +903,11 @@ impl Home {
 
     pub fn key(&mut self, d: &Draw, key: Key, now: u32) -> Option<Action> {
         let (was_lower, was_shift) = (self.lower(), self.shift.to_value());
+        let was_top = (self.engaged && self.zone == Zone::Top).then_some(self.top_index);
         let action = self.react(key);
+        if let Some(from) = was_top.filter(|_| self.zone == Zone::Top && !self.reduce_motion) {
+            self.top_moved(from, key, &d.look, now);
+        }
         if self.lower() != was_lower || self.shift.to_value() != was_shift || self.focus_changed {
             self.start_move(key, now);
         }
@@ -1237,7 +1257,10 @@ impl Home {
             || self.live.iter().any(|l| l.tile.focus.busy(now))
             || self.live_offset.busy(now)
             || self.preview_loading.is_some()
-            || self.top_focus.iter().any(|a| a.busy(now))
+            || self.top.iter().any(|b| b.busy(now))
+            || self.top_bridge.is_some_and(|b| b.busy(now))
+            || self.top_fall.is_some_and(|f| f.busy(now))
+            || self.top_label.busy(now)
             || (self.moving.is_some() && !self.reduce_motion)
             || self.toast.as_ref().is_some_and(|(_, _, until)| (until.wrapping_sub(now) as i32) > -300)
     }
@@ -1669,26 +1692,87 @@ impl Home {
         }
     }
 
+    fn pill_rect(&self, at: usize, f: f32, now: u32) -> Rect {
+        let r = PILL / 2.0 * (1.0 + (PILL_LIFT - 1.0) * f) * (1.0 - self.top[at].press.at(now) * 0.6);
+        Rect { cx: pill_left(at) + PILL / 2.0, cy: PILL_TOP + PILL / 2.0, hw: r, hh: r }
+    }
+
+    fn pill_focus(&self, at: usize, now: u32) -> f32 {
+        match self.lab {
+            Some(focused) => if focused && at == 0 { 1.0 } else { 0.0 },
+            None => self.top[at].lift.at(now),
+        }
+    }
+
+    fn top_moved(&mut self, from: usize, key: Key, look: &crate::look::Look, now: u32) {
+        let to = self.top_index;
+        if to != from {
+            let (ra, rb) = (self.pill_rect(from, 1.0, now), self.pill_rect(to, 0.0, now));
+            let (lo, hi) = (from.min(to), from.max(to));
+            let (left, right) = self.top.split_at_mut(hi);
+            let (a, b) = if from < to { (&mut left[lo], &mut right[0]) } else { (&mut right[0], &mut left[lo]) };
+            self.top_bridge = crate::liquid::hand_over(a, b, ra, rb, look, now);
+        } else if matches!(key, Key::Left | Key::Right) {
+            let angle = if key == Key::Right { 0.0 } else { std::f32::consts::PI };
+            self.top[to].bump(angle, PILL / 2.0, look, now);
+        }
+    }
+
+    pub fn drip(&mut self, pill: usize, look: &crate::look::Look, now: u32) -> f32 {
+        self.panel_pill = pill.min(TOP_ITEMS.len() - 1);
+        self.top_label.to(0.0, 90.0, 0.0, now);
+        if self.reduce_motion {
+            return 0.0;
+        }
+        let r = PILL / 2.0;
+        let wait = self.top[self.panel_pill].drip(r, look, now);
+        let x = pill_left(self.panel_pill) + r;
+        self.top_fall = Some(Fall { start: now.wrapping_add(wait as u32), ms: 120.0, x, from: PILL_TOP + PILL / 2.0 + r + look.cc_drip * r * 0.9, to: CC_LANDING_Y, size: 0.4 * r, rising: false });
+        wait + 90.0
+    }
+
+    fn panel_went(&mut self, look: &crate::look::Look, now: u32) {
+        if self.panel_open == self.panel_was {
+            return;
+        }
+        self.panel_was = self.panel_open;
+        if self.panel_open {
+            self.top_label.to(0.0, 90.0, 0.0, now);
+            return;
+        }
+        let wait = look.cc_close_ms * 0.5;
+        self.top_label.to_after(wait + 200.0, 1.0, 260.0, 0.0, now);
+        if self.reduce_motion {
+            return;
+        }
+        let r = PILL / 2.0;
+        let x = pill_left(self.panel_pill) + r;
+        self.top_fall = Some(Fall { start: now.wrapping_add(wait as u32), ms: 150.0, x, from: CC_LANDING_Y, to: PILL_TOP + PILL / 2.0 + r * 0.9, size: 0.34 * r, rising: true });
+        self.top[self.panel_pill].take_back(r, wait, look, now);
+    }
+
     fn draw_top(&mut self, d: &mut Draw, alpha: f32, now: u32) {
+        self.panel_went(&d.look, now);
         if alpha <= 0.0 {
             return;
         }
-        for (at, (_, label, glyph)) in TOP_ITEMS.iter().enumerate() {
-            let f = match self.lab {
-                Some(focused) => if focused && at == 0 { 1.0 } else { 0.0 },
-                None => self.top_focus[at].at(now),
-            };
-            let scale = 1.0 + (PILL_LIFT - 1.0) * f;
-            let size = PILL * scale;
-            let (cx, cy) = (pill_left(at) + PILL / 2.0, PILL_TOP + PILL / 2.0);
-            d.glass(&Glass { x: cx - size / 2.0, y: cy - size / 2.0, w: size, h: size, radius: size / 2.0, blur: f, sheen: 1.0 + 1.6 * f, rim: 1.0 + 0.6 * f, alpha });
+        let focus: Vec<f32> = (0..TOP_ITEMS.len()).map(|at| self.pill_focus(at, now)).collect();
+        let shapes: Vec<_> = (0..TOP_ITEMS.len()).map(|at| self.top[at].shape(self.pill_rect(at, focus[at], now), focus[at], alpha, now)).collect();
+        let drops = [self.top_bridge.map(|b| b.drop_at(now)).unwrap_or_default(), self.top_fall.map(|f| f.drop_at(now)).unwrap_or_default()];
+        d.liquid_glass(&shapes, &drops, d.look.cc_merge, 3.0);
+        let label = self.top_label.at(now).clamp(0.0, 1.0);
+        for (at, (_, text, glyph)) in TOP_ITEMS.iter().enumerate() {
+            let f = focus[at];
+            let scale = shapes[at].hw / (PILL / 2.0);
+            let (ox, oy) = self.top[at].ink_offset(now);
+            let (cx, cy) = (shapes[at].cx + ox, shapes[at].cy + oy);
             let icon = d.glyph(glyph, 28, 1.8);
             let g = 28.0 * scale;
             d.inked_picture(icon, cx - g / 2.0, cy - g / 2.0, g, g, [1.0, 1.0, 1.0, 0.62 * alpha]);
-            if f > 0.0 && !self.panel_open && self.lab.is_none() {
-                if let Some(text) = d.text(label, &PILL_LABEL) {
-                    let x = if at == TOP_ITEMS.len() - 1 { pill_left(at) + PILL - text.advance } else { cx - text.advance / 2.0 };
-                    text.draw(d, x, PILL_LABEL_BASELINE, f * alpha);
+            if f > 0.0 && self.lab.is_none() && label > 0.0 {
+                if let Some(text) = d.text(text, &PILL_LABEL) {
+                    let x = if at == TOP_ITEMS.len() - 1 { pill_left(at) + PILL - text.advance } else { shapes[at].cx - text.advance / 2.0 };
+                    text.draw(d, x, PILL_LABEL_BASELINE, f.clamp(0.0, 1.0) * alpha * label);
                 }
             }
         }

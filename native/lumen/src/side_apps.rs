@@ -159,7 +159,7 @@ impl App {
             Side::Quick => {
                 let glass = QUICK_GLASS_RGB.iter().chain(&[255]).copied().cycle().take(4 * 4 * 4).collect::<Vec<u8>>();
                 self.draw.glass_backdrop = self.draw.gfx.upload_rgba(&glass, 4, 4);
-                self.panel = Some(ControlCenter::quick(ticks()));
+                self.panel = Some(ControlCenter::quick(&self.draw.look, ticks()));
             }
             Side::Dock => self.open_dock(parameters["app"].as_str()),
         }

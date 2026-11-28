@@ -88,6 +88,7 @@ extern "C" {
     pub fn glUniform2f(at: GLint, x: GLfloat, y: GLfloat);
     pub fn glUniform3f(at: GLint, x: GLfloat, y: GLfloat, z: GLfloat);
     pub fn glUniform4f(at: GLint, x: GLfloat, y: GLfloat, z: GLfloat, w: GLfloat);
+    pub fn glUniform4fv(at: GLint, count: GLsizei, values: *const GLfloat);
     pub fn glUseProgram(program: GLuint);
     pub fn glVertexAttribPointer(index: GLuint, size: GLint, kind: GLenum, normalized: u8, stride: GLsizei, pointer: *const c_void);
     pub fn glViewport(x: GLint, y: GLint, w: GLsizei, h: GLsizei);

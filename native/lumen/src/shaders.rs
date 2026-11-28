@@ -325,3 +325,134 @@ void main() {
   gl_FragColor = vec4(a * lit);
 }
 "#;
+
+pub const LIQUID_SHAPES: usize = 8;
+
+pub const LIQUID_FRAGMENT: &str = r#"#define N 8
+uniform sampler2D u_glass;
+uniform float u_shadow_strength;
+uniform vec4 u_box[N];
+uniform vec4 u_drop[N];
+uniform vec4 u_kind[N];
+uniform vec4 u_blob[2];
+uniform float u_count;
+uniform vec4 u_join;
+uniform vec4 u_look;
+uniform vec3 u_tone;
+uniform vec3 u_bend;
+uniform vec4 u_shape;
+uniform vec4 u_light;
+uniform vec2 u_side;
+float uneven(vec2 p, float r1, float r2, float h) {
+  if (h <= abs(r1 - r2) + 0.01) return min(length(p) - r1, length(p - vec2(0.0, h)) - r2);
+  p.x = abs(p.x);
+  float b = (r1 - r2) / h;
+  float a = sqrt(1.0 - b * b);
+  float k = dot(p, vec2(-b, a));
+  if (k < 0.0) return length(p) - r1;
+  if (k > a * h) return length(p - vec2(0.0, h)) - r2;
+  return dot(p, vec2(a, b)) - r1;
+}
+float smin(float a, float b, float k) {
+  float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+  return mix(b, a, h) - k * h * (1.0 - h);
+}
+float lump(vec2 q, vec2 hb, float r, float ang, float tl, float pointy) {
+  vec2 e = vec2(cos(ang), sin(ang));
+  float ext = abs(e.x) * hb.x + abs(e.y) * hb.y;
+  vec2 qq = q - e * max(ext - r, 0.0);
+  vec2 qt = vec2(dot(qq, vec2(e.y, -e.x)), dot(qq, e));
+  if (pointy > 0.5) {
+    float r1 = r * (1.0 - 0.1 * clamp(tl / r, 0.0, 1.0));
+    float r2 = max(r * (1.0 - u_join.z * clamp(tl / (0.6 * r), 0.0, 1.0)), 2.5);
+    return uneven(qt, r1, r2, tl * 1.8);
+  }
+  return uneven(qt, r * (1.0 - 0.05 * clamp(tl / r, 0.0, 1.0)), r * (1.0 + 0.14 * clamp(tl / r, 0.0, 1.5)), tl);
+}
+float one(vec2 p, int i) {
+  vec4 b = u_box[i];
+  vec4 dr = u_drop[i];
+  vec2 q = p - b.xy;
+  float rr0 = min(b.z, b.w);
+  float d = rr(q, b.zw, u_kind[i].w > 0.0 ? min(u_kind[i].w, rr0) : rr0);
+  if (dr.y > 0.05) d = smin(d, lump(q, b.zw, rr0, dr.x, dr.y, 1.0), 5.0);
+  if (dr.w > 0.05) d = smin(d, lump(q, b.zw, rr0, dr.z, dr.w, 0.0), 5.0);
+  return d;
+}
+float field(vec2 p) {
+  float other = 1e5;
+  float list = 1e5;
+  for (int i = 0; i < N; i++) {
+    if (float(i) >= u_count) break;
+    float d = one(p, i);
+    if (u_kind[i].z > 0.5) list = smin(list, d, u_join.y); else other = min(other, d);
+  }
+  float d = min(other, list);
+  if (u_blob[0].z > 0.05) d = smin(d, length(p - u_blob[0].xy) - u_blob[0].z, u_join.x);
+  if (u_blob[1].z > 0.05) d = smin(d, length(p - u_blob[1].xy) - u_blob[1].z, u_join.x);
+  return d;
+}
+void main() {
+  float d = field(v_px);
+  float ws = 1e-4;
+  float fs = 0.0;
+  float as = 0.0;
+  vec2 centre = u_box[0].xy;
+  vec2 hs = u_box[0].zw;
+  float best = 1e5;
+  for (int i = 0; i < N; i++) {
+    if (float(i) >= u_count) break;
+    vec4 b = u_box[i];
+    float di = rr(v_px - b.xy, b.zw, min(b.z, b.w));
+    float w = exp(-max(di, 0.0) / 6.0);
+    ws += w; fs += w * u_kind[i].x; as += w * u_kind[i].y;
+    if (di < best) { best = di; centre = b.xy; hs = b.zw; }
+  }
+  float f = fs / ws;
+  float fade = as / ws;
+  float a = clamp(0.5 - d, 0.0, 1.0);
+  float shadow = u_shadow_strength * (1.0 - smoothstep(-10.0, 18.0, field(v_px - vec2(0.0, 8.0))));
+  if (a <= 0.0) { gl_FragColor = vec4(0.0, 0.0, 0.0, shadow * fade); return; }
+  float e = 0.75;
+  vec2 n = normalize(vec2(field(v_px + vec2(e, 0.0)) - field(v_px - vec2(e, 0.0)), field(v_px + vec2(0.0, e)) - field(v_px - vec2(0.0, e))) + 1e-5);
+  vec2 p = v_px - centre;
+  vec3 seen;
+  if (u_bend.x == 0.0 && u_shape.y == 0.0) seen = texture2D(u_glass, v_uv).rgb;
+  else {
+    float bezel = min(u_bend.z, 0.5 * min(hs.x, hs.y));
+    float side = abs(n.x);
+    float edge_in = clamp(1.0 + d / (bezel * mix(1.0, u_side.x, side)), 0.0, 1.0);
+    float lift = 1.0 - pow(max(1.0 - pow(edge_in, u_shape.x), 0.0), 1.0 / u_shape.x);
+    vec2 off = (-n * lift * mix(1.0, u_side.y, side) * u_bend.x * bezel / u_bend.z - p * u_shape.y) / vec2(1920.0, 1080.0);
+    seen = vec3(texture2D(u_glass, v_uv + off * (1.0 + u_bend.y)).r, texture2D(u_glass, v_uv + off).g, texture2D(u_glass, v_uv + off * (1.0 - u_bend.y)).b);
+  }
+  float grey = dot(seen, vec3(0.299, 0.587, 0.114));
+  seen = clamp(mix(vec3(grey), seen, u_tone.x) * u_tone.y, 0.0, 1.0);
+  float blur = u_look.y > 0.5 ? 1.0 : (u_look.y < -0.5 ? 0.0 : f);
+  vec3 col = seen * (1.0 - u_tone.z) * blur;
+  float alpha = mix(u_tone.z, 1.0, blur);
+  float g = dot(p / max(hs, vec2(1.0)), vec2(0.574, 0.819)) * 0.5 + 0.5;
+  float sheen = u_look.z * (1.0 + 1.6 * f) * (g < 0.42 ? mix(0.13, 0.03, g / 0.42) : mix(0.03, 0.08, (g - 0.42) / 0.58));
+  col = col * (1.0 - sheen) + sheen;
+  alpha = alpha + (1.0 - alpha) * sheen;
+  col = col * (1.0 - u_shape.z) + u_shape.z;
+  alpha = alpha + (1.0 - alpha) * u_shape.z;
+  float facing = dot(n, u_light.xy);
+  float band = smoothstep(-5.0, -2.0, d) * (1.0 - smoothstep(-2.5, -0.5, d));
+  float blue = clamp(band * 0.5 * smoothstep(0.0, 0.5, facing) * u_light.w, 0.0, 1.0);
+  float pink = clamp(band * 0.28 * smoothstep(0.0, 0.5, -facing) * u_light.w, 0.0, 1.0);
+  col = col * (1.0 - blue) + vec3(0.43, 0.78, 1.0) * blue;
+  alpha = alpha + (1.0 - alpha) * blue;
+  col = col * (1.0 - pink) + vec3(1.0, 0.47, 0.75) * pink;
+  alpha = alpha + (1.0 - alpha) * pink;
+  float edge = 1.0 - smoothstep(0.0, 2.0, -d);
+  float glow = 1.0 - smoothstep(0.0, 14.0, -d);
+  float rim = clamp(u_look.w * (1.0 + 0.6 * f) * (edge * (0.55 * max(facing, 0.0) + 0.25 * max(-facing, 0.0)) + 0.05 * u_shape.w * glow), 0.0, 1.0);
+  col = col * (1.0 - rim) + rim;
+  alpha = alpha + (1.0 - alpha) * rim;
+  float spark = clamp(u_light.z * (pow(max(facing, 0.0), 6.0) * (smoothstep(-4.0, -0.5, d) + 0.35 * glow) + 0.5 * pow(max(-facing, 0.0), 6.0) * smoothstep(-4.0, -0.5, d)), 0.0, 1.0);
+  col = col * (1.0 - spark) + spark;
+  alpha = alpha + (1.0 - alpha) * spark;
+  gl_FragColor = vec4(col * a, alpha * a + (1.0 - alpha * a) * shadow) * fade;
+}
+"#;

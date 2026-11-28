@@ -14,6 +14,7 @@ mod gfx;
 mod guide;
 mod home;
 mod lab;
+mod liquid;
 mod live;
 mod livetv;
 mod inputs;
@@ -556,7 +557,11 @@ impl App {
             ClockFormat::TwentyFour => "24h",
             ClockFormat::FollowTv => "auto",
         };
-        self.panel = Some(control_center::ControlCenter::new(kind, clock, ticks()));
+        let now = ticks();
+        let pill = if kind == control_center::Kind::Controls { 0 } else { 2 };
+        let wait = self.home.drip(pill, &self.draw.look, now);
+        let origin_x = home::pill_left(pill) + home::PILL / 2.0;
+        self.panel = Some(control_center::ControlCenter::new(kind, clock, &self.draw.look, wait, origin_x, now));
         self.redraw = true;
     }
 

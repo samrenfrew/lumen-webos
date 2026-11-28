@@ -189,6 +189,10 @@ impl Program {
     pub fn set4(&self, name: &'static CStr, x: f32, y: f32, z: f32, w: f32) {
         unsafe { glUniform4f(self.loc(name), x, y, z, w) }
     }
+
+    pub fn set4v(&self, name: &'static CStr, values: &[[f32; 4]]) {
+        unsafe { glUniform4fv(self.loc(name), values.len() as GLsizei, values.as_ptr().cast()) }
+    }
 }
 
 impl Gfx {
