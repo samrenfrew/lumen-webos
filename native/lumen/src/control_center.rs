@@ -929,7 +929,8 @@ impl ControlCenter {
         for &j in &order {
             let s = shapes[j];
             if s.alpha > 0.004 && s.hw > 0.5 && s.hh > 0.5 {
-                Self::glass(d, s.cx, s.cy, 2.0 * s.hw, 2.0 * s.hh, s.focus, s.alpha);
+                let f = s.focus;
+                d.glass_bent(&Glass { x: s.cx - s.hw, y: s.cy - s.hh, w: 2.0 * s.hw, h: 2.0 * s.hh, radius: s.hh, blur: f, sheen: 1.0 + 1.6 * f, rim: 1.0 + 0.6 * f, alpha: s.alpha }, d.look.cc_list_glass_depth, d.look.cc_list_glass_bend);
             }
         }
         let (ink, tile_ink) = (menu.ink.at(now).clamp(0.0, 1.0), menu.tile_ink.at(now).clamp(0.0, 1.0));

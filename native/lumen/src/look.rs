@@ -72,9 +72,9 @@ look! {
     cc_drip = 0.75, 0.0, 3.0;
     cc_drip_ms = 150.0, 1.0, 2000.0;
     cc_cell_wobble = 0.3, 0.0, 0.95;
-    cc_menu_ms = 300.0, 1.0, 3000.0;
+    cc_menu_ms = 230.0, 1.0, 3000.0;
     cc_menu_bounce = 0.22, 0.0, 0.95;
-    cc_menu_stagger = 35.0, 0.0, 500.0;
+    cc_menu_stagger = 25.0, 0.0, 500.0;
     cc_return_ms = 280.0, 1.0, 3000.0;
     cc_open_ms = 340.0, 1.0, 3000.0;
     cc_open_bounce = 0.28, 0.0, 0.95;
@@ -86,6 +86,8 @@ look! {
     cc_pinch_ms = 50.0, 0.0, 1000.0;
     cc_glass_depth = 0.8, 0.1, 1.0;
     cc_glass_bend = 1.4, 0.0, 4.0;
+    cc_list_glass_depth = 0.55, 0.1, 1.0;
+    cc_list_glass_bend = 1.1, 0.0, 4.0;
     row_lift_ms = 320.0, 1.0, 3000.0;
     row_lift_bounce = 0.35, 0.0, 0.95;
     row_press_depth = 0.07, 0.0, 1.0;
