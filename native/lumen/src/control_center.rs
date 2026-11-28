@@ -942,7 +942,8 @@ impl ControlCenter {
         }
         for (j, (value, label)) in list.iter().enumerate() {
             let s = shapes[j];
-            let a = ink * shown * if j == menu.chosen { 1.0 } else { (s.alpha * 1.5).clamp(0.0, 1.0) };
+            let landed = if j == menu.chosen { 1.0 } else { ((menu.arrive[j].at(now) - 0.6) / 0.4).clamp(0.0, 1.0) };
+            let a = ink * shown * landed;
             if a <= 0.0 {
                 continue;
             }
