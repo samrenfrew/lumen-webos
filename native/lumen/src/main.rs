@@ -577,6 +577,9 @@ impl App {
         let mut screen = settings_screen::SettingsScreen::new(config, listed, ticks());
         screen.online = self.fetch_wallpapers;
         screen.channels = self.live.channels.iter().map(|c| settings_screen::ChannelTile { id: c.id.clone(), number: c.number.clone(), name: c.name.clone(), logo: c.logo_path.as_ref().and_then(|p| self.live.logos.get(p)).cloned() }).collect();
+        if !self.settings.reduce_motion {
+            screen.skip_enter();
+        }
         self.screen = Some(screen);
         self.raise_curtain(None);
         self.redraw = true;
@@ -1123,7 +1126,7 @@ impl App {
         d.pictures.next_frame();
         d.gfx.into_screen();
         unsafe {
-            glClearColor(0.0, 0.0, 0.0, if over_live_tv { 0.0 } else { 1.0 });
+            glClearColor(0.0, 0.0, 0.0, if over_live_tv { 0.0 } else { d.clear_alpha() });
             glClear(GL_COLOR_BUFFER_BIT);
             glDisable(GL_BLEND);
         }
@@ -1134,7 +1137,7 @@ impl App {
         d.pictures.next_frame();
         d.gfx.into_screen();
         unsafe {
-            glClearColor(0.0, 0.0, 0.0, 1.0);
+            glClearColor(0.0, 0.0, 0.0, d.clear_alpha());
             glClear(GL_COLOR_BUFFER_BIT);
             glDisable(GL_BLEND);
         }
@@ -1156,10 +1159,15 @@ impl App {
             self.draw.gfx.screen_is(None);
         }
         if c.shown(now) > 0.0 {
-            c.show(&self.draw, now);
+            let bands = match (&c.leaving, self.guide.as_ref(), self.screen.as_mut()) {
+                (None, Some(guide), _) => guide.bands(&self.live),
+                (None, None, Some(screen)) => screen.bands(),
+                _ => Vec::new(),
+            };
+            c.show(&self.draw, &bands, now);
             self.home.toast_over(&mut self.draw, now);
         }
-        if c.done(now) {
+        if c.done(&self.draw.look, now) {
             c.free(&self.draw);
         } else {
             self.curtain = Some(c);
@@ -1186,7 +1194,7 @@ impl App {
         if let Some(moving) = self.saver_moving(now) {
             return moving;
         }
-        if self.curtain.as_ref().is_some_and(|c| !c.done(now)) {
+        if self.curtain.as_ref().is_some_and(|c| !c.done(&self.draw.look, now)) {
             return true;
         }
         if let Some(guide) = &self.guide {

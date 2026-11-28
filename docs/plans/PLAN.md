@@ -51,10 +51,12 @@ Add new items here, with the branch and what to check. Delete an item once Sam h
       Check: it keeps up on the TV, the words read well on the glass, and over the Guide and Settings it still looks right.
       Timings are `msg_*` look values.
 
-- [ ] Settings and the Guide fade in over Home (2026-11-28, branch `native`, on the TV). Each settles from 4% larger as it fades in,
-      over 320 ms, and goes back the same way in 240 ms. The Guide from Home stays hidden until it knows the tuned channel (at most
-      500 ms), so it no longer shows channel 1 first. The Guide over Live TV is unchanged. Check: it feels right and keeps up.
-      Timings are `screen_in_ms`, `screen_out_ms`, `screen_zoom` and `guide_wait_ms`.
+- [ ] Settings and the Guide arrive row by row (2026-11-28, branch `native`, on the TV). The blurred backdrop fades in over Home
+      in 200 ms. The header, side card and each row rise 28 px into place one after another on a spring, 30 ms apart (closer on long
+      lists, so the last lands by about 520 ms), stretched a little tall as they rise and squashed as they overshoot and settle. Back
+      fades the whole screen out and drops it 16 px in 200 ms. Keys work from the first frame. The Guide from Home stays hidden until
+      it knows the tuned channel (at most 500 ms), so it no longer shows channel 1 first. The Guide over Live TV is unchanged.
+      Check: it feels quick, not slow, and keeps up. Timings are `screen_*`, `arrive_*` and `guide_wait_ms` look values.
 
 - [ ] Folders grow out of their tile (2026-11-28, branch `native`, not yet on the TV; the Motion Lab's proposed folder motion,
       untuned, and unchecked because Sam has no folders). The panel widens before it grows tall, the apps inside arrive one after

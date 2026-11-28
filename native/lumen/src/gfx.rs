@@ -239,6 +239,10 @@ impl Gfx {
         Tex { tex: new_texture(w, h, ptr::null()), w, h }
     }
 
+    pub fn drawing_layer(&self) -> bool {
+        self.layer.get().is_some()
+    }
+
     pub fn screen_is(&self, layer: Option<Tex>) {
         self.layer.set(layer);
         self.into_screen();

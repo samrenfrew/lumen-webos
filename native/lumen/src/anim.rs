@@ -208,6 +208,10 @@ impl Spring {
         self.swing_at(now).state(now).0
     }
 
+    pub fn speed(&self, now: u32) -> f32 {
+        self.swing_at(now).state(now).1
+    }
+
     pub fn target(&self) -> f32 {
         self.next.iter().flatten().filter(|s| !s.kick).last().map_or(self.now.to, |s| s.to)
     }

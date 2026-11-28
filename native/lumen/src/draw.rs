@@ -309,7 +309,25 @@ impl Draw {
         p.set4(c"u_ink", 0.0, 0.0, 0.0, 1.0);
         unsafe { glBlendFuncSeparate(GL_ZERO, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE_MINUS_SRC_ALPHA) }
         self.gfx.quad(p, x, y, w, h);
-        unsafe { glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE) }
+        self.blend_over(GL_ZERO, GL_ONE);
+    }
+
+    pub fn blend_over(&self, alpha_from: GLenum, alpha_kept: GLenum) {
+        let (from, kept) = if self.gfx.drawing_layer() { (GL_ONE, GL_ONE_MINUS_SRC_ALPHA) } else { (alpha_from, alpha_kept) };
+        unsafe {
+            glEnable(GL_BLEND);
+            glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, from, kept);
+        }
+    }
+
+    pub fn veil(&self) {
+        if !self.gfx.drawing_layer() {
+            self.copy_whole(self.veil_backdrop, 1.0, 1.0, 0.0, 0.0);
+        }
+    }
+
+    pub fn clear_alpha(&self) -> f32 {
+        if self.gfx.drawing_layer() { 0.0 } else { 1.0 }
     }
 
     pub fn spinner(&self, x: f32, y: f32, size: f32, width: f32, now: u32) {
@@ -452,6 +470,14 @@ impl Draw {
         self.p.picture.set4(c"u_box", x, y, w, h);
         self.p.picture.set1(c"u_alpha", alpha);
         self.gfx.quad(&self.p.picture, x, y, w, h);
+    }
+
+    pub fn picture_part(&self, picture: Tex, from: [f32; 4], to: [f32; 4], alpha: f32) {
+        let (kx, ky) = (to[2] / from[2], to[3] / from[3]);
+        self.p.picture.bind(0, c"u_tex", picture.tex);
+        self.p.picture.set4(c"u_box", to[0] - from[0] * kx, to[1] - from[1] * ky, DESIGN_W * kx, DESIGN_H * ky);
+        self.p.picture.set1(c"u_alpha", alpha);
+        self.gfx.quad(&self.p.picture, to[0], to[1], to[2], to[3]);
     }
 
     pub fn blurred(&self, from: Tex, halvings: i32, passes: i32, reach: f32, mul: f32) -> Tex {

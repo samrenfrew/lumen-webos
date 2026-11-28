@@ -181,6 +181,36 @@ impl Guide {
         }
     }
 
+    pub fn bands(&self, live: &Live) -> Vec<[f32; 4]> {
+        let rail = EDGE - 30.0;
+        let mut bands = vec![[0.0, 0.0, rail, DESIGN_H]];
+        if self.view == View::Full {
+            let split = FULL_PREVIEW[0] - 20.0;
+            let head = FULL_PREVIEW[1] + FULL_PREVIEW[3] + 20.0;
+            bands.push([rail, 0.0, split - rail, head]);
+            bands.push([split, 0.0, DESIGN_W - split, head]);
+            bands.push([rail, head, DESIGN_W - rail, FG_TOP - head]);
+            bands.extend(crate::curtain::strips(rail, DESIGN_W - rail, FG_TOP, FG_TOP + 10.0 - (FG_STEP - FG_ROW_H) / 2.0 + FG_STEP, FG_STEP));
+            return bands;
+        }
+        let top = 192.0 + 12.0 - (ROW_STEP - ROW_H) / 2.0;
+        bands.push([rail, 0.0, DESIGN_W - rail, top]);
+        let rows = crate::curtain::strips(rail, DESIGN_W - rail, top, top + ROW_STEP, ROW_STEP);
+        if self.preview.is_none() || self.preview_box(live).is_none() {
+            bands.extend(rows);
+            return bands;
+        }
+        let split = ROWS_PREVIEW[0] - 20.0;
+        let under = rows.iter().position(|r| r[1] + r[3] > ROWS_PREVIEW[1]).unwrap_or(rows.len());
+        for (k, r) in rows.iter().enumerate() {
+            bands.push(if k >= under { [r[0], r[1], split - r[0], r[3]] } else { *r });
+        }
+        if let Some(r) = rows.get(under) {
+            bands.push([split, r[1], DESIGN_W - split, DESIGN_H - r[1]]);
+        }
+        bands
+    }
+
     pub fn over_live_tv(&self) -> bool {
         self.over_live_tv
     }
@@ -442,13 +472,10 @@ impl Guide {
 
     pub fn draw(&mut self, d: &mut Draw, now: u32, live: &Live, t: u64, twenty_four_hour: bool) {
         if !self.over_live_tv {
-            d.copy_whole(d.veil_backdrop, 1.0, 1.0, 0.0, 0.0);
+            d.veil();
         }
         let (alpha_from, alpha_kept) = if self.over_live_tv { (GL_ONE, GL_ONE_MINUS_SRC_ALPHA) } else { (GL_ZERO, GL_ONE) };
-        unsafe {
-            glEnable(GL_BLEND);
-            glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, alpha_from, alpha_kept);
-        }
+        d.blend_over(alpha_from, alpha_kept);
         let clock = |at: u64| clock_text(at, twenty_four_hour);
         match (self.view, self.over_live_tv) {
             (View::Full, over) => {
