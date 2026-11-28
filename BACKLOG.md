@@ -45,3 +45,8 @@
 **Origin:** 2026-11-27, Sam, while planning the single overlay app (`docs/plans/one-overlay.md`).
 **Idea:** The TV scripts check that what they launched actually came up, and show the TV's default when it did not: LG Home if Lumen fails to start on Home or at power-on, LG's own Guide, gear menu or screensaver if a side app fails.
 **Context for next agent:** The launches are in `tools/tv/watch.sh` (Home, LIST and GUIDE binds, the screensaver hand-over), `tools/tv/gear.sh` and the boot guard in `tools/tv/home-setup.sh`. `getForegroundAppInfo` and `running` (luna applicationManager) show whether an app is up; a native app logs "first frame shown" to `/tmp/lumen-native-<uid>/log`. Some fallback already exists: watch.sh does nothing for a side app that is not installed. A crash after install is the gap.
+
+## A message when a Control Center setting changes
+**Origin:** 2026-11-28, Sam, after seeing the new message drop in on the TV ("it looked cool").
+**Idea:** Changing a setting like the picture mode, sound mode or sleep timer in Control Center shows a short message saying what it is now, for example "Picture mode: Vivid".
+**Context for next agent:** Messages are `Home::toast` (`native/lumen/src/home.rs`), drawn by `native/lumen/src/message.rs`. Control Center only shows messages on failure today (`toast_later` in `native/lumen/src/control_center.rs`, next to each `Couldn't ...`). The success paths sit beside those calls. `node tools/tv/nctl.mjs toast <text>` shows one on a dev build.
