@@ -1149,6 +1149,12 @@ impl App {
                 (None, None) => self.home.where_now(),
             }),
             "stats" => said(&answer, self.stats()),
+            "toast" => {
+                let text = line.splitn(2, ' ').nth(1).unwrap_or("").to_string();
+                self.home.toast(&text, false, ticks());
+                self.redraw = true;
+                said(&answer, json!({"shown": text}));
+            }
             "frames" => {
                 let shown: Vec<Value> = self.frames.drain(..).map(|(at, ms)| json!([at, (ms * 10.0).round() / 10.0])).collect();
                 said(&answer, json!({"now": ticks(), "frames": shown}))

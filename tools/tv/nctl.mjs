@@ -2,7 +2,7 @@ import {connect} from 'node:net';
 import {writeFileSync} from 'node:fs';
 
 const USAGE = `node tools/tv/nctl.mjs <command>
-  where | stats | get | set <name> <value> | reset | key <left|right|up|down|ok|back>... | call <uri> <json> | quit
+  where | stats | toast <text> | get | set <name> <value> | reset | key <left|right|up|down|ok|back>... | call <uri> <json> | quit
   shot <out.png>
 Talks to Lumen Native's control channel. Open the tunnel first:
   ssh -o BatchMode=yes -o ExitOnForwardFailure=yes -f -N -L 19997:127.0.0.1:9997 root@192.168.0.20
