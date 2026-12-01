@@ -136,6 +136,8 @@ pub struct App {
     frames: std::collections::VecDeque<(u32, f32)>,
     shown_once: bool,
     hidden: bool,
+    parked: bool,
+    parkable: bool,
     redraw: bool,
     running: bool,
     began: Instant,
@@ -984,6 +986,9 @@ impl App {
 
     fn relaunched(&mut self, parameters: Value) {
         self.touched_at = ticks();
+        if self.parked {
+            return self.unpark(&parameters);
+        }
         if self.alone && side_apps::is_home_press(&parameters) {
             note!("relaunch {}: Home pressed over the screensaver, so it closes", parameters);
             return self.close_saver();
@@ -1414,6 +1419,7 @@ fn run() -> i32 {
     let side = if alone { None } else { side_apps::side_of(&args) };
     let over_live_tv = side == Some(side_apps::Side::Guide);
     let overlay = alone || side.is_some();
+    let starts_out_of_sight = side.is_some() && args.get(1).and_then(|a| serde_json::from_str::<Value>(a).ok()).is_some_and(|launch| side_apps::asked_to_stay_hidden(&launch));
     std::panic::set_hook(Box::new(|info| note!("panic: {info}")));
     if !overlay && !taking_a_shot {
         util::note_start_for_the_crash_watch();
@@ -1483,7 +1489,7 @@ fn run() -> i32 {
         }
         SDL_GL_SetSwapInterval(1);
         SDL_GL_GetDrawableSize(window, &mut screen_w, &mut screen_h);
-        if overlay && !taking_a_shot {
+        if overlay && !taking_a_shot && !starts_out_of_sight {
             glClearColor(0.0, 0.0, 0.0, 0.0);
             glClear(GL_COLOR_BUFFER_BIT);
             SDL_GL_SwapWindow(window);
@@ -1531,6 +1537,8 @@ fn run() -> i32 {
         frames: std::collections::VecDeque::new(),
         shown_once: false,
         hidden: false,
+        parked: false,
+        parkable: cfg!(feature = "webos") && !taking_a_shot && side_apps::bus_name(&args) == side_apps::OVERLAY_APP_ID,
         redraw: true,
         running: true,
         began,

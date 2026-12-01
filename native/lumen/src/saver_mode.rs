@@ -103,8 +103,8 @@ impl App {
         s.let_go(&mut self.draw);
         self.redraw = true;
         if self.alone {
-            note!("saver: closed, so the app ends");
-            self.running = false;
+            note!("saver: closed");
+            self.end_or_park();
         }
     }
 

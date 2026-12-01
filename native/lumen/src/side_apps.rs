@@ -84,14 +84,17 @@ pub fn side_of(args: &[String]) -> Option<Side> {
     }
 }
 
+pub fn side_for(parameters: &Value) -> Option<Side> {
+    match parameters["mode"].as_str()? {
+        "guide" => Some(Side::Guide),
+        "quick" => Some(Side::Quick),
+        "dock" => Some(Side::Dock),
+        _ => None,
+    }
+}
+
 pub fn switches_to(now: Side, parameters: &Value) -> Option<Side> {
-    let asked = match parameters["mode"].as_str()? {
-        "guide" => Side::Guide,
-        "quick" => Side::Quick,
-        "dock" => Side::Dock,
-        _ => return None,
-    };
-    (asked != now).then_some(asked)
+    side_for(parameters).filter(|&asked| asked != now)
 }
 
 pub fn is_home_press(parameters: &Value) -> bool {
@@ -140,9 +143,9 @@ impl App {
         }
         self.tick_clock();
         if asked_to_stay_hidden(launch) {
-            note!("{}: asked to start hidden, which a native side app does not need; closing", side.name());
-            self.running = false;
-            return;
+            note!("{}: asked to start hidden", side.name());
+            self.side = Some(side);
+            return self.end_or_park();
         }
         self.open_side(side, &launch["parameters"]);
     }
@@ -226,11 +229,14 @@ impl App {
 
     pub(crate) fn side_wait_ms(&mut self) -> Option<u32> {
         self.side?;
+        if self.parked {
+            return None;
+        }
         let now = ticks();
         if let Some(at) = self.quit_at {
             let left = at.wrapping_sub(now) as i32;
             if left <= 0 {
-                self.running = false;
+                self.end_or_park();
                 return None;
             }
             return Some(left as u32);
@@ -247,6 +253,48 @@ impl App {
             return Some(CLOSE_AFTER_MS);
         }
         Some(idle_close_ms - idle)
+    }
+
+    pub(crate) fn end_or_park(&mut self) {
+        if !self.parkable {
+            self.running = false;
+            return;
+        }
+        #[cfg(feature = "webos")]
+        unsafe {
+            lumen_unmap_window();
+        }
+        self.parked = true;
+        self.hidden = true;
+        self.quit_at = None;
+        self.dock_exit_waiting = None;
+        self.guide = None;
+        self.panel = None;
+        self.home.hidden(&mut self.draw);
+        note!("parked: out of sight and still running, so the next open is quick; RSS {} kB", crate::util::status_kb("VmRSS"));
+    }
+
+    pub(crate) fn unpark(&mut self, parameters: &Value) {
+        if asked_to_stay_hidden(parameters) {
+            return note!("relaunch {}: parked, and asked to stay out of sight", parameters);
+        }
+        note!("relaunch {}: back from parked", parameters);
+        self.parked = false;
+        self.hidden = false;
+        self.home = crate::home::Home::new();
+        match side_for(parameters) {
+            Some(side) => {
+                self.alone = false;
+                self.start_side(side, &serde_json::json!({"parameters": parameters}));
+            }
+            None => {
+                self.side = None;
+                self.over_live_tv = false;
+                self.alone = true;
+                self.start_alone();
+            }
+        }
+        self.redraw = true;
     }
 
     pub(crate) fn draw_quick(&mut self, now: u32) {
@@ -285,6 +333,15 @@ mod tests {
         assert_eq!(switches_to(Side::Guide, &params(r#"{"mode":"dock","app":"com.webos.app.livetv"}"#)), Some(Side::Dock));
         assert_eq!(switches_to(Side::Dock, &params(r#"{"mode":"quick"}"#)), Some(Side::Quick));
         assert_eq!(switches_to(Side::Dock, &params(r#"{"mode":"dock"}"#)), None);
+    }
+
+    #[test]
+    fn a_parked_overlay_comes_back_in_the_mode_it_is_asked_for_and_with_none_as_the_screensaver() {
+        assert_eq!(side_for(&serde_json::json!({"mode": "dock", "app": "com.webos.app.livetv"})), Some(Side::Dock));
+        assert_eq!(side_for(&serde_json::json!({"mode": "guide", "view": "full"})), Some(Side::Guide));
+        assert_eq!(side_for(&serde_json::json!({"mode": "quick"})), Some(Side::Quick));
+        assert_eq!(side_for(&serde_json::json!({"mode": "saver"})), None);
+        assert_eq!(side_for(&serde_json::json!({})), None);
     }
 
     #[test]

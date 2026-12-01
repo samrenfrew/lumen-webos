@@ -324,10 +324,12 @@ ns_restore() {
 quick_start() {
   pick_side_apps
   [ -d "$APPS/$QUICK" ] || return
-  case "$QUICK" in "$NATIVE_QUICK"|"$OVERLAY") return ;; esac
+  [ "$QUICK" = "$NATIVE_QUICK" ] && return
   run=$(luna-send -n 1 luna://com.webos.applicationManager/running '{}' </dev/null 2>/dev/null)
   case "$run" in *'"id":"'$QUICK'"'*) return ;; esac
-  ( r=$(luna-send -n 1 luna://com.webos.applicationManager/launch "{\"id\":\"$QUICK\",\"params\":{\"hidden\":true}}" </dev/null 2>&1)
+  # Lumen Overlay started out of sight stays running with no window shown, so the first Home press over an app shows the Dock at once
+  params='{"hidden":true}'; [ "$QUICK" = "$OVERLAY" ] && params='{"mode":"dock","hidden":true}'
+  ( r=$(luna-send -n 1 luna://com.webos.applicationManager/launch "{\"id\":\"$QUICK\",\"params\":$params}" </dev/null 2>&1)
     echo "$(date +%T) quick settings: start hidden ($1): $r" >> /tmp/homehook.log ) &
 }
 

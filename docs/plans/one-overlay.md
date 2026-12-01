@@ -155,8 +155,14 @@ remote's own input device (`/dev/input/event1`, "LGE RCU"; a uinput device is ig
   35 to 42 ms after the command (3 runs), it had focus, and Right moved its focus.
 
 So a warm Dock is possible: on close, unmap and stay running; on a Home press, the relaunch draws a frame. Press to Dock would be
-`home.sh` (70 to 90 ms) plus the relaunch plus about 40 ms, against 450 to 580 ms now. Not yet built: the overlay's close, idle close
-and relaunch handling would need a parked state, and it would need a keep-alive slot so the memory manager leaves it running.
+`home.sh` (70 to 90 ms) plus the relaunch plus about 40 ms, against 450 to 580 ms now.
+
+**Built 2026-12-01 (verify):** when the Dock, the Guide, Quick Settings or the screensaver closes, Lumen Overlay unmaps its window and
+stays running ("parked" in its log), with its pictures let go. A relaunch while parked opens the mode it names, with no mode as the
+screensaver, from a fresh home state as a cold start has; a launch with `hidden` leaves it parked. A start with `hidden` never draws, so
+it is never on screen: `watch.sh` starts it that way (`quick_start`, `{"mode":"dock","hidden":true}`) after a wake and at each change
+of app when it is not running, so the first press after a switch-on is warm too. Only a launch as the overlay's own id parks; under
+LG's screensaver id it still ends. It is already in the memory manager's `KeepAlive` list (`docs/keep-alive.md`).
 
 ### The idea, as agreed
 
