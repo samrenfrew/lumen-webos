@@ -211,6 +211,10 @@ impl App {
 
     pub(crate) fn side_relaunched(&mut self, parameters: &Value) {
         if asked_to_stay_hidden(parameters) {
+            if self.side == Some(Side::Guide) {
+                note!("relaunch {}: Live TV left, so the Guide closes", parameters);
+                return self.close_side();
+            }
             return note!("relaunch {}: hidden start while up, left as it is", parameters);
         }
         if parameters["mode"].as_str() == Some("saver") {

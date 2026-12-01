@@ -62,3 +62,10 @@ Use this for a look-and-feel change (spacing, size, position, colour), where one
 3. When Sam says it looks wrong ("things moved", "can you see?"), take a `shot` and measure with `eval`. Do not guess. For example, an absolute label once collapsed the tiles from 212px to 144px, and `getBoundingClientRect` showed it at once.
 4. A heavy effect can look right and still drop the frame rate. Sam judges smoothness on the TV, and the TV's graphics chip is weak (`docs/research/RESEARCH.md` section 4).
 5. When Sam says it is right, write the final values into source (the matching file in `app/src/theme/`, a token in `tokens.css` or `themes.css` where the value is one, or the component), and install it with `npm run deploy:home`. Then clear the live block. The injected CSS is never the record.
+
+## Native apps: keys and timing
+
+- Keys can be pressed from the shell by writing evdev events to the remote's own device, `/dev/input/event1` ("LGE RCU"). A new uinput device is ignored. Codes: arrows 103/105/106/108, OK 28, Back 412, channel up 402. A small writer is in `docs/plans/one-overlay.md`'s spike notes' history; any `struct.pack("llHHi", 0, 0, 1, code, 1)` then a sync event works.
+- When a native window shows or hides, the surface manager logs `NL_VSC` with `visible` to `/var/log/messages`, with a microsecond time: the way to time an open.
+- Seen after a cold boot on 2026-12-01: `luna-send` run straight over SSH printed nothing and did nothing, while the TV's own scripts were fine. Wrapping the command as `ssh tv 'sh -c "..." </dev/null 2>&1 | cat'` fixed it.
+

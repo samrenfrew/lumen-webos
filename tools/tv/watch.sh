@@ -209,7 +209,12 @@ guide_follow() {
       echo "$(date +%T) guide: start hidden: $r" >> /tmp/homehook.log ) &
   elif [ "$2" = "$LIVETV" ] || [ -z "$2" ]; then
     guide_binds away
-    luna-send -n 1 luna://com.webos.applicationManager/closeByAppId "{\"id\":\"$GUIDE\"}" </dev/null >/dev/null 2>&1
+    # Lumen Overlay is also the Dock and stays running out of sight: a hidden launch closes only a Guide that is up
+    if [ "$GUIDE" = "$OVERLAY" ]; then
+      luna-send -n 1 luna://com.webos.applicationManager/launch "{\"id\":\"$GUIDE\",\"params\":{\"mode\":\"guide\",\"hidden\":true}}" </dev/null >/dev/null 2>&1
+    else
+      luna-send -n 1 luna://com.webos.applicationManager/closeByAppId "{\"id\":\"$GUIDE\"}" </dev/null >/dev/null 2>&1
+    fi
     [ -n "$2" ] && echo "$(date +%T) guide: closed, left Live TV for $1" >> /tmp/homehook.log
   fi
 }

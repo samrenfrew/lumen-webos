@@ -164,6 +164,12 @@ it is never on screen: `watch.sh` starts it that way (`quick_start`, `{"mode":"d
 of app when it is not running, so the first press after a switch-on is warm too. Only a launch as the overlay's own id parks; under
 LG's screensaver id it still ends. It is already in the memory manager's `KeepAlive` list (`docs/keep-alive.md`).
 
+Measured on the TV the same day, Home over Live TV (`home.sh` run by hand, to the surface manager's `NL_VSC` visible line), with Back
+between presses: 239 ms for the first open after a hidden start, then 160 to 166 ms, all in the one process, RSS 11 to 16 MB parked.
+A TV screenshot after Back showed only Live TV. When the Dock hands over to Lumen's home (or opens another app), the app manager asks
+the parked overlay to close; `watch.sh` starts it out of sight again at that change of app, about 2 s later. Leaving Live TV no longer
+closes it: `guide_follow` sends a hidden launch, which closes a Guide that is up and leaves a parked overlay alone.
+
 ### The idea, as agreed
 
 Home's dock over the app you are in, so you can switch apps without leaving it. It is a mode of the overlay app and needs it kept warm,
