@@ -1237,6 +1237,13 @@ impl App {
                 (None, None) => self.home.where_now(),
             }),
             "stats" => said(&answer, self.stats()),
+            #[cfg(feature = "webos")]
+            "unmap" => said(&answer, json!({"unmapped": unsafe { lumen_unmap_window() }, "hidden": self.hidden})),
+            "redraw" => {
+                self.hidden = false;
+                self.redraw = true;
+                said(&answer, json!({"hidden": self.hidden}));
+            }
             "toast" => {
                 let text = line.splitn(2, ' ').nth(1).unwrap_or("").to_string();
                 self.home.toast(&text, false, ticks());

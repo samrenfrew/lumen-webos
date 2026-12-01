@@ -337,6 +337,7 @@ extern "C" {
 #[cfg(feature = "webos")]
 extern "C" {
     pub fn lumen_shell_state(state: c_int) -> c_int;
+    pub fn lumen_unmap_window() -> c_int;
     pub fn lumen_luna_open(name: *const c_char) -> *mut c_char;
     pub fn lumen_luna_send(uri: *const c_char, payload: *const c_char, subscribe: c_int, timeout_ms: c_int, call: extern "C" fn(*const c_char, *mut c_void), user: *mut c_void) -> *mut c_char;
     pub fn lumen_luna_wait();

@@ -11,6 +11,7 @@ enum { CLAIMED, NO_WAYLAND_INFO, NO_WEBOS_SHELL };
 static struct wl_webos_shell *webos_shell;
 static struct wl_webos_shell_surface *claimed_surface;
 static struct wl_display *claimed_display;
+static struct wl_surface *claimed_wl_surface;
 
 static void shell_global(void *data, struct wl_registry *reg, uint32_t name, const char *iface, uint32_t version) {
     (void)data; (void)version;
@@ -36,6 +37,7 @@ int lumen_claim_window(SDL_Window *window, int overlay) {
         wl_proxy_marshal((struct wl_proxy *)info.info.wl.surface, WL_SURFACE_SET_OPAQUE_REGION, NULL);
     }
     claimed_surface = shell_surface;
+    claimed_wl_surface = info.info.wl.surface;
     claimed_display = info.info.wl.display;
     wl_display_flush(info.info.wl.display);
     return CLAIMED;
@@ -44,6 +46,14 @@ int lumen_claim_window(SDL_Window *window, int overlay) {
 int lumen_shell_state(int state) {
     if (!claimed_surface) return 0;
     wl_webos_shell_surface_set_state(claimed_surface, (uint32_t)state);
+    wl_display_flush(claimed_display);
+    return 1;
+}
+
+int lumen_unmap_window(void) {
+    if (!claimed_wl_surface) return 0;
+    wl_surface_attach(claimed_wl_surface, NULL, 0, 0);
+    wl_surface_commit(claimed_wl_surface);
     wl_display_flush(claimed_display);
     return 1;
 }

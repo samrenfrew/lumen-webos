@@ -141,6 +141,23 @@ gains the same 0.4 s. The rest is SDL and EGL starting, the first frame, and the
 kept running between presses: closing would hide its window instead of ending, and a press would be a relaunch. Not tried: it needs
 the window to stop taking the remote's keys while hidden.
 
+### Keeping the overlay warm: how to hide its window (spike, 2026-12-01)
+
+Tried on the TV with the Dock over Live TV, through the dev control channel (`nctl.mjs unmap` and `redraw`) and keys written to the
+remote's own input device (`/dev/input/event1`, "LGE RCU"; a uinput device is ignored by the TV).
+
+- **Minimised** (`wl_webos_shell_surface` `set_state` 1, as plx-native does): no good. The app manager asked the overlay to close and
+  brought Lumen's home to the front, not the app under the Dock.
+- **`SDL_HideWindow`**: does nothing with the TV's SDL 2.0.14. A TV screenshot still showed the Dock, and it still took the keys.
+- **Unmapped** (`wl_surface_attach` of no buffer, then commit; `lumen_unmap_window` in `webos_shell.c`): works. The Dock left the
+  screen, the window lost focus (Lumen's `hidden` state), Live TV stayed in front, the Dock did not get a key pressed after, and the
+  app manager left the process running (RSS about 12 to 17 MB). Drawing a frame again maps it: the surface manager logged it visible
+  35 to 42 ms after the command (3 runs), it had focus, and Right moved its focus.
+
+So a warm Dock is possible: on close, unmap and stay running; on a Home press, the relaunch draws a frame. Press to Dock would be
+`home.sh` (70 to 90 ms) plus the relaunch plus about 40 ms, against 450 to 580 ms now. Not yet built: the overlay's close, idle close
+and relaunch handling would need a parked state, and it would need a keep-alive slot so the memory manager leaves it running.
+
 ### The idea, as agreed
 
 Home's dock over the app you are in, so you can switch apps without leaving it. It is a mode of the overlay app and needs it kept warm,
