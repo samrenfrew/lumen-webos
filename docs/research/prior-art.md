@@ -242,3 +242,62 @@ Read by four agents from commit messages, docs and some source; nothing was trie
 - Hold Back for recent apps (lg-luma `a2acb54`).
 - Log which app was in front when the screensaver started (Hearth #48), for the saver trials.
 - New projects: RealRayTan/clean-webos-launcher (webOS 25 on a C5; commits on HDMI focus at boot and a long-press Home deadlock, not read), funnymataleao/luma-webos-launcher (native Rust, webOS 6).
+
+## Sweep of 2026-12-01
+
+Read by five Sonnet agents from the GitHub API, commit messages, PR bodies and some source (cloned and read for the native projects). Reddit, X, YouTube and Discord could not be reached. Nothing was tried on this TV. Star counts are from 2026-12-01.
+
+### Who else has gone native
+
+Several projects now draw natively with Rust, SDL2 and GLES, as Lumen Native does. All the measured ones run on Mali GPUs; none documents a PowerVR TV like this one. None has a native overlay or screensaver: the only overlay over a playing app is Homebar's QML.
+
+- **[ecklf/lg-luma](https://github.com/ecklf/lg-luma)** (461 stars, v3.14.0, read in source). The closest twin. Rust with its own pinned SDL-webOS 2.30.12 (the NDK's SDL is a link stub), hand-written GLES2 shaders, and `libluna-service2` bound directly (`src/luna.rs`). Takes over Home by the same mount and block-and-release as Lumen. Things it learned:
+  - `SDL_VIDEO_ALLOW_SCREENSAVER=1`, because SDL-webOS otherwise answers tvpower's screensaver request with "suspend" and LG's screensaver never starts while the app is in front.
+  - A second `LSRegister` of the same service name gave a black screen (`9f7da39`); it reuses SDL's connection.
+  - `EGL_KHR_partial_update` or `EGL_EXT_buffer_age` to redraw only what changed (`src/egl_damage.rs`); decoded images cached between launches (`d8a1c7a`); image decoding on worker threads during startup (`src/preload.rs`).
+  - If a Home relaunch gains no focus in 3 s, it writes a version-stamped "lifecycle failed" marker and falls back to restart per press (`9664872`).
+  - A Home launch with `preload` starts hidden (`a137e43`); before that it threw a user out of Jellyfin eight times in two hours.
+  - Issue #413 / PR #414 (C4, 10.3.1): a manifest with `nativeLifeCycleInterfaceVersion: 2` but a `registerNativeApp` (v1) call made SAM restart the app on every Home press (1.2 s instead of 0.16 s). Lumen calls `registerApp`, which matches its v2 manifest, so it is not affected.
+- **[Mokto/tvlauncher](https://github.com/Mokto/tvlauncher)** (31 stars, new, GPL-3.0, C1 on webOS 6.5.3). Rust and SDL2. Signal handlers log each crash with async-signal-safe calls (`src/lifecycle.rs`), and a watchdog in `takeover.sh` gives LG Home back after three crashes in a minute. Video plays in a separate process so a decoder crash never takes Home down. Cached rows stay on screen when the media server sleeps.
+- **[YashwanthKamireddi/lg-lounge](https://github.com/YashwanthKamireddi/lg-lounge)** (1 star, new, webOS 22 daily; webOS 25 claim only). Rust and GLES2 through SDL2. Claims: writes its id into `/var/lib/eim/lastinput` (`physicalLastSourceAppId`) so a cold boot opens Home rather than an input; cached shader binaries (`GL_OES_get_program_binary`); ASTC artwork; textures freed while another app is in front; headless render tests with memory budgets.
+- **[g8row/lg-nativelauncher](https://github.com/g8row/lg-nativelauncher)** (new, GPL-3.0, C5 on 10.3.1). Rust and C on GLES2. Claims 115 to 120 fps on Home and 0 fps idle. Every shape is a signed-distance-field quad, only the focused tile casts a shadow, and a noise dither stops dark gradients banding.
+- **[justmaaarco/aerial-home-webos](https://github.com/justmaaarco/aerial-home-webos)** (`native/`, B4 on 9.2.4). Rust and SDL2 with a hardware video wallpaper in an exported window. 275 ms to first frame, 23 MB RSS. Fixed a hidden window that busy-polled with a zero SDL wait.
+- **[plxnative/plx-native](https://github.com/plxnative/plx-native)** (1.3k stars, a Plex client). Its `docs/egl-partial-update-and-damage.md` is the best GPU write-up found: a declared damage region cut GPU cycles by 93% on a Mali-T820. `SDL_MinimizeWindow` reaches `wl_webos_shell_surface` `set_state` minimised, the only native "hide my window" route found.
+- **[rawinek/webos-homebar](https://github.com/rawinek/webos-homebar)** (64 stars, QML). The overlay pattern: `keepAlive`, launched with `preload` and `quiet: true` so nothing flashes over the picture, and a `/proc` watcher that restarts it hidden when the system kills it for memory.
+- **Pierregvx's fork of Lumen** rewrote `main` on 2026-11-30 into a Rust/SDL `native/lumen/` built on our 3.1.0. Its native player spike (`docs/plans/native-films.md`, this TV model, webOS 25) drives `com.webos.media` from a second luna handle named `com.webos.media.client.<anything>` over an exported SDL window: 4K DV first frame in 1.5 s, seeks 0.24 to 0.35 s, start position exact, `kill -9` cleaned up by the TV, 25 MB RSS. Audio track order differs from Jellyfin's (map by language), PGS subtitles are not listed, and DV profiles 7 and 8 both report HDR10.
+- **spaceXrace's fork** builds our `native/` and publishes its own Channel releases. Its Control Center sound picker polls `soundOutput` until the TV settles (`3f96662`), because the first reads after a switch still show the TV speaker. It also clears `isLastSoundOutBluetooth` in `/var/lib/bluetooth-audio/paired_audio_device_list.json` to stop the "reconnect Bluetooth device?" prompt at boot.
+
+On Android TV and Fire TV nothing native stands out; the cleanyourtv family is web and scripts. Tizen still allows no Home replacement.
+
+### Worth doing for Lumen Native
+
+- **Crash fallback to LG Home.** Lumen Native has none: `home-setup.sh guard` only undoes the takeover when no Lumen is installed. A crash loop leaves the TV with no home screen. tvlauncher's three-in-a-minute watchdog is the pattern.
+- **`SDL_VIDEO_ALLOW_SCREENSAVER`.** Not set in `native/lumen/src`. Check whether the TV's screensaver request reaches Lumen Native while it is in front.
+- **Partial redraw.** Neither `EGL_KHR_partial_update` nor `EGL_EXT_buffer_age` is used. Check whether the PowerVR driver has them, then measure.
+- **Overlay kept warm.** Homebar's `preload` plus `quiet: true` plus `/proc` watcher, for the Dock's start time.
+- **Block `nsu.lge.com`.** Still missing from `privacy.sh` (first noted 2026-11-19).
+
+### Worth checking on the TV
+
+- **Power-off turns into a reboot** (cleanyourtv-WebOS #302, B2 on 10.3.2, open). With the mount over LG Home, remote power-off logged `tvpowerd ... PowerOffReason rebootByFault`, so every switch-on was a cold boot. Standby worked with the takeover off. Read `tvpowerd` in the log after a power-off here.
+- **The webOS 26 update prompt** (Glasshouse #1854, C2 on webOS 25). The hosts block does not stop it: the DNS proxy ignores `/etc/hosts` and `/usr/sbin/update` uses fixed IPs. Proposed fix: a stub mounted over `/usr/sbin/update`. Homebrew Channel v0.8.0 (2026-11-24) adds a "block system updates" setting, but #288 says it is not applied at boot yet.
+- **Do not upgrade the Homebrew Channel on this TV yet.** #286 (does 0.7.3 to 0.8.0 keep root on 10.3.1?) and #290 (boot persistence missing on webOS 26) are unanswered.
+- **The input banner holds remote keys for 5 s** after an HDMI switch (Glasshouse `d0200b5`, #1812). Glasshouse sends Back after 2 s to close it. May matter for Lumen's Inputs.
+
+### Root and the wider scene
+
+- LG closed the jsserver hole SlopBro used on webOS 10 and 11 firmware from about 2026-10-10. A rooted TV is not affected, but a firmware update could cost root, so keep updates blocked.
+- [slatinsky/manifestbro](https://github.com/slatinsky/manifestbro) (2026-11-27) roots through `com.webos.service.bus/addManifestsDir`. Claims webOS 5.3 to 11.2, confirmed on a webOS 26 B6. A route back if root is ever lost; webOS 25 is in range but unconfirmed.
+- [webosbrew/home-chooser](https://github.com/webosbrew/home-chooser) (v0.3.0) is the official picker between installed apps that declare `appCategory: ["home"]`, and restores LG Home when a launcher is removed. lg-luma now defers to it. Lumen's own mount and Chooser must not both run.
+- cleanyourtv is at about 62,300 stars and has become a model database with themes and add-ons; free-my-tv at 6,850. No legal or platform pushback reported anywhere.
+
+### Small ideas and new players
+
+- [Razdva122/clean-your-tv-lg-webos](https://github.com/Razdva122/clean-your-tv-lg-webos) (484 stars, no root, web): Classic, Liquid Glass and Ribbon themes.
+- [ratelimits/atlauncher](https://github.com/ratelimits/atlauncher) (QML, 58 fps on a webOS 25 UR8000): a "Restart into LG Home" item that comes back afterwards.
+- [ihtisham1211/native-tv](https://github.com/ihtisham1211/native-tv) (52 stars, Glasshouse-derived despite the name): MQTT bridge to Home Assistant, LG's sleep timer.
+- The HDMI "No Signal" screen as a slot for photos or Aerial video (calscoo/webos-custom-screens, FrAcTi0N/webos-aerial-nosignal).
+- lg-luma `4d30020`: hover suppressed for 750 ms after Home comes back, so a resting pointer does not move focus.
+- cleanyourtv-WebOS `7d8cad9`: an idle timer that kept running while hidden dimmed the cards before wake; reset it on show.
+- braunglasrakete `a226069`: Down on the second row moved into an unseen third row.
+- Not for Lumen: codefarm-eu's firewall on port 9998 would also cut off our own DevTools tools.
