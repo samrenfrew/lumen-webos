@@ -271,10 +271,10 @@ On Android TV and Fire TV nothing native stands out; the cleanyourtv family is w
 
 ### Worth doing for Lumen Native
 
-- **Crash fallback to LG Home.** Lumen Native has none: `home-setup.sh guard` only undoes the takeover when no Lumen is installed. A crash loop leaves the TV with no home screen. tvlauncher's three-in-a-minute watchdog is the pattern.
-- **`SDL_VIDEO_ALLOW_SCREENSAVER`.** Not set in `native/lumen/src`. Check whether the TV's screensaver request reaches Lumen Native while it is in front.
-- **Partial redraw.** Neither `EGL_KHR_partial_update` nor `EGL_EXT_buffer_age` is used. Check whether the PowerVR driver has them, then measure.
-- **Overlay kept warm.** Homebar's `preload` plus `quiet: true` plus `/proc` watcher, for the Dock's start time.
+- **Crash fallback to LG Home.** Built 2026-12-01: see "When Lumen keeps closing" in `docs/home-and-power-on.md`.
+- **`SDL_VIDEO_ALLOW_SCREENSAVER`.** Not needed. The hint belongs to the SDL-webOS port lg-luma ships; Lumen uses the TV's SDL 2.0.14, and the TV's screensaver already starts over Lumen Native (`homehook.log`, 2026-12-01 02:48).
+- **Partial redraw.** The TV's `libEGL` (Mesa with the PVR driver) has `EGL_KHR_partial_update`, `EGL_EXT_buffer_age` and `swap_buffers_with_damage`; whether they are offered on the Wayland surface is still to be read with `eglQueryString`. Lumen Native already draws nothing while still, so this would only help frames during a move, and only if those frames are slow.
+- **Overlay kept warm.** Homebar's `preload` plus `quiet: true` plus `/proc` watcher, for the Dock's start time. The open problem in `docs/plans/one-overlay.md` is a hidden window still taking the remote's keys; plx-native's minimised state through `wl_webos_shell_surface` `set_state` is the route to try, and Lumen already calls `set_state` (`webos_shell.c`).
 - **Block `nsu.lge.com`.** Still missing from `privacy.sh` (first noted 2026-11-19).
 
 ### Worth checking on the TV
