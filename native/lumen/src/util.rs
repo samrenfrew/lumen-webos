@@ -7,6 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 static LOG_PATH: OnceLock<String> = OnceLock::new();
 const LOG_MAX_BYTES: u64 = 256 * 1024;
+const STARTS_KEPT: usize = 8;
 
 pub fn init() {
     let dir = format!("/tmp/lumen-native-{}", unsafe { crate::ffi::getuid() });
@@ -17,6 +18,22 @@ pub fn init() {
         let _ = fs::rename(&path, format!("{path}.old"));
     }
     let _ = LOG_PATH.set(path);
+}
+
+pub fn note_start_for_the_crash_watch() {
+    let Some(dir) = LOG_PATH.get().and_then(|p| p.strip_suffix("/log")) else { return };
+    let Some(uptime) = fs::read_to_string("/proc/uptime").ok().and_then(|u| u.split('.').next()?.parse::<u64>().ok()) else { return };
+    let path = format!("{dir}/starts");
+    let earlier = fs::read_to_string(&path).unwrap_or_default();
+    let _ = fs::write(&path, starts_with(&earlier, uptime));
+}
+
+fn starts_with(earlier: &str, uptime: u64) -> String {
+    let mut lines: Vec<&str> = earlier.lines().collect();
+    lines.drain(..lines.len().saturating_sub(STARTS_KEPT - 1));
+    let mut out: String = lines.iter().map(|l| format!("{l}\n")).collect();
+    out.push_str(&format!("{uptime}\n"));
+    out
 }
 
 pub fn http_get(url: &str) -> Result<Vec<u8>, String> {
@@ -77,7 +94,16 @@ pub fn status_kb(field: &str) -> i64 {
 
 #[cfg(test)]
 mod tests {
-    use super::utc_stamp;
+    use super::{starts_with, utc_stamp, STARTS_KEPT};
+
+    #[test]
+    fn the_crash_watch_sees_only_the_last_few_starts() {
+        let many: String = (1..=20).map(|n| format!("{n}\n")).collect();
+        let kept = starts_with(&many, 99);
+        assert_eq!(kept.lines().count(), STARTS_KEPT);
+        assert_eq!(kept.lines().last(), Some("99"));
+        assert_eq!(starts_with("", 5), "5\n");
+    }
 
     #[test]
     fn stamps_match_known_dates() {

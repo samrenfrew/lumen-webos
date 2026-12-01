@@ -1407,6 +1407,10 @@ fn run() -> i32 {
     let side = if alone { None } else { side_apps::side_of(&args) };
     let over_live_tv = side == Some(side_apps::Side::Guide);
     let overlay = alone || side.is_some();
+    std::panic::set_hook(Box::new(|info| note!("panic: {info}")));
+    if !overlay && !taking_a_shot {
+        util::note_start_for_the_crash_watch();
+    }
 
     let (window, context, app_dir);
     let (mut screen_w, mut screen_h) = (0, 0);

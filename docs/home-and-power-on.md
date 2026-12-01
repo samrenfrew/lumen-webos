@@ -73,6 +73,18 @@ nor LG's Home Auto Launch applies. The TV brings back its last input. Found 2026
 power-on copy and points Home back at LG Home. If a firmware update changed LG's `bootd.json`, it removes the copy so an old copy never
 hides the new file. Each step is logged to `/tmp/homehook.log`.
 
+## When Lumen keeps closing
+
+A Lumen Native that crashes as it starts would leave the TV with no home screen, since Home, Back, a wake and power-on all open it.
+Each start of its home screen writes the TV's uptime to `/tmp/lumen-native-<uid>/starts`, and a panic writes its message to that
+folder's `log`. When `watch.sh` sees 4 starts within 90 s, it runs `home-setup.sh crash-fallback`. That unmounts the stand-in, opens LG Home,
+shows "Lumen kept closing, so Home opens LG Home for now." and writes `/tmp/lumen-crashed`. While that file is there, the Home key,
+the wake and resume launches, and the boot preload leave Lumen alone. The last lines of Lumen's log go into `/tmp/homehook.log`.
+
+It ends when a different build is installed (`watch.sh` checks every 30 s with `crash-retry`), at a restart (the file is in `/tmp`), or
+with `native-home on`. The idea comes from Mokto/tvlauncher (`docs/research/prior-art.md`, sweep of 2026-12-01). Tested on the TV on
+2026-12-01 by killing Lumen with SIGSEGV until the fallback came up after the 4th start, then installing a "new build" by hand.
+
 ## Install and try
 
 From Lumen: Settings > System > TV scripts installs or updates the scripts from the app itself (they ship in the app's `tv/` folder; the

@@ -28,6 +28,10 @@
 #                                       off. Writes only the flag watch.sh reads (overlay-<feature>-off); nothing is installed or removed.
 #   sh home-setup.sh retire-side        uninstalls the old side apps (Lumen Guide, Quick Settings and Screensaver), once Lumen Overlay is
 #                                       installed. The guard does it too.
+#   sh home-setup.sh crash-fallback     run by watch.sh when Lumen keeps closing as it starts: LG Home is put back, and Home, Back,
+#                                       wake and power-on leave Lumen alone until that build is replaced, the TV restarts, or
+#                                       native-home on is run again.
+#   sh home-setup.sh crash-retry        run by watch.sh while the fallback holds: once a new Lumen build is installed, Home opens it again.
 #   sh home-setup.sh guard              run at each boot (and each TV scripts restart) by 60-homehook: undoes the mounts if no Lumen
 #                                       build is installed, mounts them again, and removes the power-on copy if a firmware update
 #                                       changed LG's own file.
@@ -52,6 +56,7 @@ HOME_BACKUP="$HH/defaultApps.backup.json"
 LGHOME_DIR="${LGHOME_DIR:-/usr/palm/applications/$LGHOME}"
 STAND_IN="$HH/home-app"               # the stand-in Home app, mounted over LG Home's folder
 TAKEOVER="$HH/home-mount"          # holds the Lumen id while the takeover is on; the guard mounts again at each boot
+CRASHED="${CRASHED:-/tmp/lumen-crashed}"   # the build that kept closing, while LG Home stands in for it; gone at a restart
 LGSAVER=com.webos.app.screensaver
 LGSAVER_DIR="${LGSAVER_DIR:-/usr/palm/applications/$LGSAVER}"
 OVERLAY=com.samrenfrew.lumen.native.overlay
@@ -125,7 +130,7 @@ do_check () {
 }
 
 do_status () {
-  echo "native-home: $(home_now)$(mounted && echo ' (takeover mounted)')"
+  echo "native-home: $(home_now)$(mounted && echo ' (takeover mounted)')$(crashed && echo ' (LG Home stands in: Lumen kept closing)')"
   if ours; then
     echo "power-on: $(override_app) (ours; from the next full restart if just set)"
   elif [ -f "$OVERRIDE" ]; then echo "power-on: a copy that is not ours is in place"
@@ -233,6 +238,7 @@ give_back () {
 
 native_on () {
   t=$(target "$1") || { say "native-home: no Lumen build installed${1:+ as $1}"; return 1; }
+  rm -f "$CRASHED"
   [ -f "$BLOCK_SCHEMA" ] || { say "native-home: this TV has no blockSystemApp, so the app manager cannot be made to read the stand-in"; return 1; }
   [ -d "$LGHOME_DIR" ] || { say "native-home: no $LGHOME_DIR on this TV"; return 1; }
   take "$t" || return 1
@@ -265,13 +271,36 @@ lg_home () {
 
 lg_home_return () {
   seen=0
-  while [ -f "$TAKEOVER" ] && ! mounted; do
+  while [ -f "$TAKEOVER" ] && ! mounted && ! crashed; do
     app=$(foreground)
     [ "$app" = "$LGHOME" ] && seen=1
     [ "$seen" = 1 ] && [ -n "$app" ] && [ "$app" != "$LGHOME" ] && break
     sleep 2
   done
-  [ -f "$TAKEOVER" ] && ! mounted && t=$(target "$(cat "$TAKEOVER")" || target) && take "$t" && log "lg-home: left LG Home, so the Home takeover is mounted again ($t)"
+  [ -f "$TAKEOVER" ] && ! mounted && ! crashed && t=$(target "$(cat "$TAKEOVER")" || target) && take "$t" && log "lg-home: left LG Home, so the Home takeover is mounted again ($t)"
+}
+
+build_sum () { cat "$APPS/$1/lumen" "$APPS/$1/appinfo.json" 2>/dev/null | md5sum | cut -d ' ' -f 1; }
+crashed () { [ -f "$CRASHED" ]; }
+takeover_id () { cat "$TAKEOVER" 2>/dev/null || echo "$NATIVE"; }
+
+crash_fallback () {
+  crashed && return 0
+  build_sum "$(takeover_id)" > "$CRASHED"
+  for f in /tmp/lumen-native-*/starts; do [ -f "$f" ] && : > "$f"; done
+  mounted && give_back
+  $LUNA -n 1 luna://com.webos.applicationManager/launch "{\"id\":\"$LGHOME\"}" >/dev/null 2>&1
+  $LUNA -n 1 luna://com.webos.notification/createToast '{"sourceId":"com.webos.app.home","message":"Lumen kept closing, so Home opens LG Home for now."}' >/dev/null 2>&1
+  say "crash-fallback: Lumen kept closing as it started, so LG Home is back until a new build or a restart"
+}
+
+crash_retry () {
+  crashed || return 0
+  t=$(takeover_id)
+  [ "$(build_sum "$t")" = "$(cat "$CRASHED")" ] && return 0
+  rm -f "$CRASHED"
+  if [ -f "$TAKEOVER" ] && ! mounted && t=$(target "$t"); then take "$t" || return 1; fi
+  say "crash-retry: a new Lumen build is installed, so Home opens it again"
 }
 
 # ---- Lumen Screensaver in LG's screensaver's place (docs/plans/side-apps.md section 4) ----
@@ -418,7 +447,8 @@ do_guard () {
     fi
   fi
   # the mount does not outlive a restart: put the takeover back once the app manager answers for LG Home (about 20 s into a boot)
-  if [ -f "$TAKEOVER" ] && ! mounted; then
+  crashed && crash_retry
+  if [ -f "$TAKEOVER" ] && ! mounted && ! crashed; then
     i=0; while [ $i -lt 60 ] && [ -z "$(sam_type)" ]; do sleep 2; i=$((i + 1)); done
     t=$(target "$(cat "$TAKEOVER")") || t=$(target)
     if [ -n "$t" ] && take "$t"; then log "guard: Home takeover mounted again ($t)"; else log "guard: Home takeover could not be mounted again"; fi
@@ -507,6 +537,8 @@ case "$1" in
   overlay) overlay_feature "$2" "$3" ;;
   lg-home) lg_home ;;
   lg-home-return) lg_home_return ;;
+  crash-fallback) crash_fallback ;;
+  crash-retry) crash_retry ;;
   guard) do_guard ;;
-  *) sed -n '2,34p' "$0"; exit 2 ;;
+  *) sed -n '2,38p' "$0"; exit 2 ;;
 esac

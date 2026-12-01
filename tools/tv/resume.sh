@@ -15,6 +15,7 @@ APPS=/media/developer/apps/usr/palm/applications
 LOG=/tmp/homehook.log
 
 target () {
+  [ -f /tmp/lumen-crashed ] && return 1
   for id in $ME; do [ -d "$APPS/$id" ] && { echo "$id"; return 0; }; done
   return 1
 }

@@ -4,6 +4,7 @@
 # While Lumen Overlay's screensaver is showing (a /tmp/lumen-saver-<uid>/showing flag names its process), the press goes to it, and it
 # closes. With Lumen or LG Home in front it opens Lumen as before. Over any other app it goes to Lumen Overlay, named in "app": the
 # Dock opens and starts on that app, a press over the Dock opens Lumen, and one over the Guide or Quick Settings switches to the Dock.
+# While LG Home stands in for a Lumen that kept closing (/tmp/lumen-crashed, home-setup.sh crash-fallback), every press opens LG Home.
 # One TV query only (the app in front, about 30 ms), as the press waits for it.
 HOME_ID=com.samrenfrew.lumen.native
 OVERLAY=com.samrenfrew.lumen.native.overlay
@@ -16,6 +17,7 @@ for f in /tmp/lumen-saver-*/showing; do
   [ -r "/proc/$pid/cmdline" ] || continue
   case "$(tr '\0' ' ' < "/proc/$pid/cmdline")" in *lumen-overlay*) up=1 ;; esac
 done
+[ -f /tmp/lumen-crashed ] && exec luna-send -n 1 $LAUNCH '{"id":"com.webos.app.home"}' </dev/null >/dev/null 2>&1
 app=$(luna-send -n 1 luna://com.webos.applicationManager/getForegroundAppInfo '{}' </dev/null 2>/dev/null | sed -n 's/.*"appId":"\([^"]*\)".*/\1/p')
 [ "$up" = 1 ] || case "$app" in
   ''|com.samrenfrew.lumen|com.samrenfrew.lumen.*|com.webos.app.home) exec luna-send -n 1 $LAUNCH "{\"id\":\"$HOME_ID\"}" </dev/null >/dev/null 2>&1 ;;

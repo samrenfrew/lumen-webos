@@ -82,6 +82,10 @@ IMMICH_CONFIG=/var/lib/homehook/immich.json
 GEAR=/var/lib/homehook/gear.sh
 LIVETV=com.webos.app.livetv
 KEYBINDS=/home/root/.config/lginputhook/keybinds.json
+CRASHED=/tmp/lumen-crashed           # written by home-setup.sh crash-fallback: LG Home stands in for a Lumen that kept closing
+CRASH_SEEN=/tmp/lumen-crash-seen     # touched each time Lumen's list of starts is read
+CRASH_STARTS=4                       # this many starts of Lumen Native's home screen ...
+CRASH_SECS=90                        # ... within this many seconds is a crash loop
 prev=""
 prevapp=""
 last=0
@@ -137,6 +141,7 @@ pick_side_apps() {
 }
 
 me_target() {
+  [ -f "$CRASHED" ] && return 1
   if [ -n "$lastme" ] && [ -d "$APPS/$lastme" ]; then echo "$lastme"; return 0; fi
   for id in $ME; do [ -d "$APPS/$id" ] && { echo "$id"; return 0; }; done
   return 1
@@ -340,6 +345,21 @@ opened_by_hand() {
   for id in $ME; do case "$line" in *'"caller_id":"'$id'"'*) return 0 ;; esac; done
   return 1
 }
+# Lumen Native writes the TV's uptime to /tmp/lumen-native-<uid>/starts each time its home screen starts. Only a file newer than the
+# last look is read, so a quiet tick costs no process.
+crash_watch() {
+  for f in /tmp/lumen-native-*/starts; do
+    [ -f "$f" ] && { [ ! -f "$CRASH_SEEN" ] || [ "$f" -nt "$CRASH_SEEN" ]; } || continue
+    touch "$CRASH_SEEN"
+    [ -f "$CRASHED" ] && continue
+    n=$(awk -v up="$(cut -d. -f1 /proc/uptime)" -v w="$CRASH_SECS" 'up - $1 >= 0 && up - $1 <= w { n++ } END { print n + 0 }' "$f")
+    [ "$n" -ge "$CRASH_STARTS" ] || continue
+    echo "$(date +%T) crash: Lumen started $n times in ${CRASH_SECS}s; its last lines:" >> /tmp/homehook.log
+    tail -n 6 "${f%/starts}/log" 2>/dev/null | sed 's/^/    /' >> /tmp/homehook.log
+    sh /var/lib/homehook/home-setup.sh crash-fallback >/dev/null 2>&1
+  done
+}
+
 # opens Lumen without waiting (a launch can take seconds right after a wake), unless the last one is still in flight; $1 is the app in front
 wake_open() {
   [ "$launchpid" -gt 0 ] && [ -d "/proc/$launchpid" ] && return
@@ -479,6 +499,8 @@ while true; do
     stop_preload
   fi
   pick_side_apps
+  crash_watch
+  [ -f "$CRASHED" ] && [ $((ticks % 30)) -eq 15 ] && sh /var/lib/homehook/home-setup.sh crash-retry >/dev/null 2>&1
   out=$(luna-send -n 1 luna://com.webos.applicationManager/getForegroundAppInfo '{}' </dev/null 2>/dev/null)
   front=$(me_in_front "$out") && lastme=$front
   app=$(printf '%s' "$out" | sed -n 's/.*"appId":"\([^"]*\)".*/\1/p')
