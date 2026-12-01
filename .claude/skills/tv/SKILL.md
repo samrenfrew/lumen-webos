@@ -65,7 +65,7 @@ Use this for a look-and-feel change (spacing, size, position, colour), where one
 
 ## Native apps: keys and timing
 
-- Keys can be pressed from the shell by writing evdev events to the remote's own device, `/dev/input/event1` ("LGE RCU"). A new uinput device is ignored. Codes: arrows 103/105/106/108, OK 28, Back 412, channel up 402. A small writer is in `docs/plans/one-overlay.md`'s spike notes' history; any `struct.pack("llHHi", 0, 0, 1, code, 1)` then a sync event works.
+- Keys can be pressed from the shell by writing evdev events to the remote's own device, `/dev/input/event1` ("LGE RCU"). A new uinput device is ignored. Codes: arrows 103/105/106/108, OK 28, Back 412, channel up 402. In Python: write `struct.pack("llHHi", 0, 0, 1, code, 1)` then a sync `struct.pack("llHHi", 0, 0, 0, 0, 0)`, and the same with value 0 to release.
 - When a native window shows or hides, the surface manager logs `NL_VSC` with `visible` to `/var/log/messages`, with a microsecond time: the way to time an open.
 - Seen after a cold boot on 2026-12-01: `luna-send` run straight over SSH printed nothing and did nothing, while the TV's own scripts were fine. Wrapping the command as `ssh tv 'sh -c "..." </dev/null 2>&1 | cat'` fixed it.
 
