@@ -301,3 +301,44 @@ On Android TV and Fire TV nothing native stands out; the cleanyourtv family is w
 - cleanyourtv-WebOS `7d8cad9`: an idle timer that kept running while hidden dimmed the cards before wake; reset it on show.
 - braunglasrakete `a226069`: Down on the second row moved into an unseen third row.
 - Not for Lumen: codefarm-eu's firewall on port 9998 would also cut off our own DevTools tools.
+
+## Sweep of 2026-12-13
+
+Read by four Sonnet agents from the GitHub API, issue and PR bodies and commit messages. Little source was read. Reddit, X and Discord were not searched. The local checks below were done on this TV over SSH on 2026-12-13. Star counts are from 2026-12-13: Glasshouse 2,645, lg-luma 505, cleanyourtv-WebOS 615, Hearth 436.
+
+### Worth doing
+
+- **Hide LG's HDMI launch banner** (Glasshouse PR #1956, merged, `982ee60`, webOS 9+). It bind-mounts a patched `com.webos.app.inputcommon` `InputBanner.qml` with `opacity: 0` while `isLaunchingBanner` is set. The OK and Info banners still show. The patch applies only where the file has `onVisibleChanged: {` once. **Checked on this TV:** that line is in the file once, and `isLaunchingBanner` is there. This is a cleaner fix than sending Back to close the banner (Glasshouse #1812, sweep of 2026-12-01).
+- **Remote pointer in Lumen Native** (spaceXrace `96ffa0e`). Hover, click and wheel work on Control Center, the menus, the Guide, Home and Settings. The cursor is hidden through `SDL_webOSCursorVisibility`, looked up with `dlsym`, with `SDL_ShowCursor` as the fallback. Lumen reads mouse events (`native/lumen/src/main.rs:1598`), but the overlay is remote-key only. Port the cursor helper and hit tests only, not the whole diff, which is about 1,300 lines.
+- **Backlight before it is read** (spaceXrace `b1e0022`). The backlight value is empty until the TV gives it, so a Left press no longer makes up 100% and flashes the screen.
+- **Screen Off on button release** (spaceXrace `f83e2ef`). Screen Off fires on key-up, after a short wait, so the key-up does not wake the screen again.
+
+### Worth checking on the TV
+
+- **`daemon-reload` restarts the web app manager** (Glasshouse #2080, webOS 11). On this TV, `lsm-ready.service` stops and starts `webapp-mgr`, `booster` and `maliit-server`. Its condition is `/tmp/boot-done`, and `lsm-ready.path` exists. `privacy.sh` runs `systemctl daemon-reload` at boot and when Services is switched on or off (`tools/tv/privacy.sh:196`, `:217`). At this boot the service did not run (`inactive`, condition failed at boot). A switch in Settings after boot-done could still set it off. Glasshouse's fix is a drop-in at `/run/systemd/system/lsm-ready.service.d/` with `ConditionPathExists=!<flag>`, with the flag raised around the reload.
+- **No screensaver over Live TV** (cleanyourtv-WebOS #338, G2 on webOS 11). LG's screensaver covered a playing stream while the sound went on. Every 5 s it checks `com.webos.media/getForegroundAppInfo` for `playing` and closes the saver.
+- **Screensaver refused by panel care** (Glasshouse #2024, B4 on 10.3.2). eplmanager can refuse the screensaver. Glasshouse now asks again every 30 minutes, not never while that app stays in front.
+- **Restarting `sam` leaves video black** (Hearth #68, webOS 7.6). After `systemctl kill -s 9 sam.service` at boot, `videooutputd` and `umediaserver` stop following the foreground app, so streams play sound with a black picture. The reporter's fix is to restart both after `sam`. Lumen's scripts do not restart `sam` today.
+- **Higher-version Home copy for early boot** (Glasshouse #2046, #2062, G4 on 11.2). A copy of the Home app at version 99.0.0 in `/media/system/apps/usr/palm/applications/` makes SAM open it first at boot, so LG Home does not flash. While it is in use, SAM refuses block and release. Untested on webOS 10.
+- **Boot cover and QuickStart+** (lg-luma #449, open). They removed their boot logo because it alternated with LG's boot screen and showed unexpectedly under QuickStart+.
+
+### Not a problem here
+
+- **setPreloadPolicy file-descriptor leak** (Glasshouse #2018, G4 on 10.3.1). Sending it every minute in standby leaked sockets until faultmanager rebooted the TV. Lumen does not send `setPreloadPolicy` from any script or code.
+- **Fallback to LG Home while an LG alert covers Home** (Glasshouse #2039). Lumen's crash watch counts Lumen's starts (`native/lumen/src/util.rs:23`) and does not watch a heartbeat, so an alert cannot set it off.
+- **Power-off turns into a reboot** (cleanyourtv-WebOS #302, from the sweep of 2026-12-01). They traced it to copies of the Home mount in other mount namespaces on kernels with CRIU, which they now unmount (`3112702`). This TV has no `criu_enabled`, and `tvpowerd` logged `PowerOffReason` `quickStart` and `channelUpdate` on 12 and 13 December, with no `rebootByFault`.
+
+### Root and firmware
+
+- Homebrew Channel is still at v0.8.0. Its "block system updates" setting is still not applied at boot (#288, fix in PR #289, not merged), so the hosts block stays the real guard. #286 is answered: 0.7.3 to 0.8.0 keeps root on webOS 10.
+- The webOS 26 update has wiped homebrew apps on one C2 (#295, one report) and lost root on a C5 after stalled updates (#294). Keep firmware updates blocked.
+- free-my-tv #612: late webOS 25 firmware (10.1.7, 10.1.8) keeps port 9922 closed with Developer Mode on. This does not touch a rooted TV, but it is another reason not to update.
+- manifestbro is still active (webOS 5.3 to 11.2). It is the way back if root is ever lost.
+
+### Forks and small ideas
+
+- Forks of Lumen are quiet. Only spaceXrace has its own code (above). ammar027, Pierregvx and codefarm-eu have pushed nothing since 2026-12-01. braunglasrakete's "Lumen Mod" now has its own app id, on the old web Lumen.
+- spaceXrace `b1e0022` also closes LG's "reconnect Bluetooth device?" alert by reading its action and sending it with luna-send.
+- native-tv #78 and Glasshouse #2006: an app or input opened from Home just after a wake stays in front and is not covered by Home again.
+- Glasshouse #2029 (G4, 11.2): when no card or Home window is in front for 10 s with the screen on, open Home again. It reads the window list from `getForegroundWindowInfo`, because `getForegroundAppInfo` gives an empty id both for Home and for nothing.
+- Glasshouse #2066 is a request for a frosted-glass tvOS Dock: other users want what Lumen has.
