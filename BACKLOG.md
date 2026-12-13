@@ -50,3 +50,45 @@
 **Origin:** 2026-11-28, Sam, after seeing the new message drop in on the TV ("it looked cool").
 **Idea:** Changing a setting like the picture mode, sound mode or sleep timer in Control Center shows a short message saying what it is now, for example "Picture mode: Vivid".
 **Context for next agent:** Messages are `Home::toast` (`native/lumen/src/home.rs`), drawn by `native/lumen/src/message.rs`. Control Center only shows messages on failure today (`toast_later` in `native/lumen/src/control_center.rs`, next to each `Couldn't ...`). The success paths sit beside those calls. `node tools/tv/nctl.mjs toast <text>` shows one on a dev build.
+
+## Hide LG's HDMI input banner
+**Logged:** 2026-12-13
+**Origin:** Sweep of 2026-12-13 (`docs/research/prior-art.md`), Glasshouse PR #1956.
+**Idea:** When you switch to an HDMI input, LG shows a box with the input's name for a few seconds, and it can hold the remote's buttons for up to 5 s (Glasshouse #1812). Bind-mount a patched `InputBanner.qml` that keeps the box hidden after a switch. OK and Info still show it.
+**Context for next agent:** The file on this TV is `/usr/palm/applications/com.webos.app.inputcommon/qml/UserInterfaceLayer/Containers/MainViewLayer/InputBanner/InputBanner.qml`. It has `onVisibleChanged: {` once and `isLaunchingBanner`, which is what Glasshouse's patch needs (`982ee60`, MIT). Sam has not said the banner bothers him: ask before building. Decide where the mount lives (boot hook beside `privacy.sh`) and how it is undone.
+
+## Magic Remote pointer in Lumen Native and the overlay
+**Logged:** 2026-12-13
+**Origin:** Sweep of 2026-12-13, spaceXrace fork commit `96ffa0e`.
+**Idea:** Point and click with the Magic Remote on Control Center, the menus, the Guide, Home and Settings, with the wheel to scroll.
+**Context for next agent:** spaceXrace's diff is about 1,300 lines on an older copy of our `native/lumen/`. Take the cursor helper (`lumen_set_cursor_visible` in `webos_shell.c`, `SDL_webOSCursorVisibility` by `dlsym`, `SDL_ShowCursor` fallback) and the hit tests, not the whole diff. Lumen already reads mouse events at `native/lumen/src/main.rs:1598`. Also see lg-luma #313: keep pointer and OK presses from firing twice.
+
+## Backlight does not flash to 100% before it is read
+**Logged:** 2026-12-13
+**Origin:** Sweep of 2026-12-13, spaceXrace commit `b1e0022`.
+**Idea:** Hold the backlight as "not known yet" until the TV reports it, so a Left press before then does nothing instead of starting from a made-up 100%.
+**Context for next agent:** First check whether Lumen's Control Center brightness has the flash at all. spaceXrace made the value an `Option<i32>`.
+
+## Screen Off waits for the button to be let go
+**Logged:** 2026-12-13
+**Origin:** Sweep of 2026-12-13, spaceXrace commit `f83e2ef`.
+**Idea:** Fire Screen Off in Control Center on key-up, after a short wait, so letting go of the button does not wake the screen again.
+**Context for next agent:** Lumen's Screen Off is `native/lumen/src/control_center.rs:543`. Check whether the screen wakes after Screen Off today before changing it.
+
+## Services switch could close every web app
+**Logged:** 2026-12-13
+**Origin:** Sweep of 2026-12-13, Glasshouse #2080 (webOS 11).
+**Idea:** `privacy.sh` runs `systemctl daemon-reload` (`tools/tv/privacy.sh:196`, `:217`). On this TV `lsm-ready.service` restarts `webapp-mgr`, `booster` and `maliit-server` once `/tmp/boot-done` exists, and a reload after boot may set it off. Guard it with a drop-in in `/run/systemd/system/lsm-ready.service.d/` with `ConditionPathExists=!<flag>`, raising the flag around the reload.
+**Context for next agent:** At the boot on 2026-12-13 the service did not run. First test: with a web app open, switch Services in Settings and see if it closes. If it does not, drop this entry.
+
+## Screensaver over Live TV, and screensaver refused
+**Logged:** 2026-12-13
+**Origin:** Sweep of 2026-12-13, cleanyourtv-WebOS #338 and Glasshouse #2024.
+**Idea:** Two screensaver edge cases seen elsewhere. LG's screensaver covering a playing Live TV stream (cleanyourtv closes it when `com.webos.media/getForegroundAppInfo` says `playing`). And LG's panel care (eplmanager) refusing the screensaver, after which Glasshouse asks again every 30 minutes.
+**Context for next agent:** Check whether either happens on this TV with Lumen's screensaver before building anything.
+
+## Hyperion capture uses about 40% of the processor
+**Logged:** 2026-12-13
+**Origin:** During the sweep on 2026-12-13, `top` on the TV showed load average 35, with `hyperion-webos` (piccap) at about 42% CPU and 60 minutes of CPU in under 3 hours of uptime.
+**Idea:** See if a lower capture rate or size in PicCap keeps the lights right and frees the processor for Lumen.
+**Context for next agent:** Not Lumen's code. It may explain slow frames or slow starts. Compare Lumen's boot line in `lumen.log` with Hyperion running and stopped.
