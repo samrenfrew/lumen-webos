@@ -97,4 +97,4 @@
 **Logged:** 2026-12-17
 **Origin:** issue 11, part 3 (LG G3, webOS 25). 3.2.1 fixed parts 1 and 2, the pointer.
 **Idea:** With Lumen as the power-on app instead of the last input, opening an app or an HDMI input soon after power-on drops back to Lumen twice while the TV finishes starting up.
-**Context for next agent:** Suspect the power-on launch or the Home takeover in `tools/tv/home-setup.sh` and `watch.sh` firing again as LG Home's own startup finishes. Ask the reporter for `/var/lib/homehook/lumen.log` across one power-on.
+**Context for next agent:** Suspect the power-on launch or the Home takeover in `tools/tv/home-setup.sh` and `watch.sh` firing again as LG Home's own startup finishes. Ask the reporter for `/var/lib/homehook/lumen.log` across one power-on. Sam sees it on the 43UT too (2026-12-17): coming out of standby Lumen is already in front, then a few seconds later it loads again with the "Home, Loading..." splash. Test live on the TV whether it depends on Lumen being in front at power-off, and read `lumen.log` and the app manager's running list across one wake.
