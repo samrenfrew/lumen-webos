@@ -30,7 +30,14 @@ pub enum Outcome {
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Cell {
+pub enum Spot {
+    Cell(Cell),
+    Option(usize),
+    Input(usize),
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Cell {
     Sound,
     Picture,
     Clock,
@@ -724,6 +731,10 @@ impl ControlCenter {
         }
     }
 
+    pub fn pill(&self) -> &'static str {
+        if self.kind == Kind::Controls { "controls" } else { "inputs" }
+    }
+
     pub fn close(&mut self, now: u32, look: &Look) {
         if self.closing {
             return;
@@ -747,6 +758,62 @@ impl ControlCenter {
 
     pub fn closed(&self, now: u32) -> bool {
         self.closing && !self.shown.busy(now)
+    }
+
+    fn corner_at(&self, width: f32) -> (f32, f32) {
+        (DESIGN_W - self.corner.0 - width, self.corner.1)
+    }
+
+    pub fn hit(&self, x: f32, y: f32) -> Option<Spot> {
+        if self.closing {
+            return None;
+        }
+        let inside = |left: f32, top: f32, w: f32, h: f32| x >= left && x < left + w && y >= top && y < top + h;
+        match (&self.kind, &self.menu) {
+            (Kind::Inputs(_), _) => {
+                let (left, top) = self.corner_at(INPUTS_W);
+                let count = self.inputs.lock().ok().and_then(|l| l.as_ref().map(Vec::len)).unwrap_or(0);
+                (0..count).find(|&i| inside(left, top + i as f32 * (OPT_H + OPT_GAP), INPUTS_W, OPT_H)).map(Spot::Input)
+            }
+            (_, Some(menu)) if menu.ends_at.is_some() => None,
+            (_, Some(menu)) => {
+                let (left, top) = self.corner_at(CONTROLS_W);
+                (0..options(menu.cell).len()).find(|&j| inside(left, top + option_y(j) - OPT_H / 2.0, CONTROLS_W, OPT_H)).map(Spot::Option)
+            }
+            _ => {
+                let (left, top) = self.corner_at(CONTROLS_W);
+                self.grid.iter().flat_map(|cells| cells.iter()).map(|c| c.0).find(|&cell| {
+                    let (cx, cy, w, h) = cell_box(self.grid, cell);
+                    inside(left + cx, top + cy, w, h)
+                }).map(Spot::Cell)
+            }
+        }
+    }
+
+    pub fn point(&mut self, x: f32, y: f32, now: u32) -> bool {
+        let before = self.focused_bead();
+        match self.hit(x, y) {
+            Some(Spot::Input(i)) if i != self.input_index => {
+                self.input_index = i;
+                self.bottom_down = None;
+            }
+            Some(Spot::Option(j)) => {
+                if let Some(menu) = self.menu.as_mut() {
+                    menu.index = j;
+                }
+            }
+            Some(Spot::Cell(cell)) if cell != cell_at(self.grid, self.row, self.x).0 => {
+                if let Some((row, i)) = self.grid.iter().enumerate().find_map(|(row, cells)| cells.iter().position(|c| c.0 == cell).map(|i| (row, i))) {
+                    self.go_to(row, start_of(self.grid, row, i));
+                }
+            }
+            _ => {}
+        }
+        let changed = before != self.focused_bead();
+        if changed {
+            self.lift_focused(before, now);
+        }
+        changed
     }
 
     fn place(&self, now: u32) -> Place {
@@ -854,7 +921,7 @@ impl ControlCenter {
         let values = tvcontrols::values();
         let place = self.place(now);
         let (shown, ink) = (self.shown.at(now).clamp(0.0, 1.0), self.ink.at(now).clamp(0.0, 1.0));
-        let (left, top) = (DESIGN_W - self.corner.0 - CONTROLS_W, self.corner.1);
+        let (left, top) = self.corner_at(CONTROLS_W);
         let menu_cell = self.menu.as_ref().map(|m| m.cell);
         let step = UNIT + GAP;
         for (r, cells) in self.grid.iter().enumerate() {
@@ -971,7 +1038,7 @@ impl ControlCenter {
         let Some(shown) = self.inputs.lock().ok().and_then(|l| l.clone()) else { return };
         let place = self.place(now);
         let (seen, ink) = (self.shown.at(now).clamp(0.0, 1.0), self.ink.at(now).clamp(0.0, 1.0));
-        let (left, top) = (DESIGN_W - self.corner.0 - INPUTS_W, self.corner.1);
+        let (left, top) = self.corner_at(INPUTS_W);
         if shown.is_empty() {
             if let Some(text) = d.text("No inputs selected: add some in Settings > Sources", &CAPTION) {
                 let (cx, cy) = place.at(left + INPUTS_W / 2.0, top + CAPTION_H / 2.0);
@@ -1233,5 +1300,28 @@ mod tests {
         assert_eq!(press(&mut p, &[Key::Down], 5000), Outcome::Stay);
         assert_eq!(press(&mut p, &[Key::Down], 5100), Outcome::CloseDown);
         assert_eq!(press(&mut p, &[Key::Up, Key::Up], 9000), Outcome::Close);
+    }
+
+    #[test]
+    fn the_pointer_finds_the_control_under_it_and_nothing_between_and_ok_presses_what_it_found() {
+        let mut p = panel();
+        assert_eq!(p.hit(1381.0 + 300.0, 195.0), Some(Spot::Cell(Cell::Picture)));
+        assert_eq!(p.hit(1381.0 + 207.0, 195.0), None);
+        assert_eq!(p.hit(1500.0, 1000.0), None);
+        assert!(p.point(1534.0, 411.0, 0));
+        assert_eq!(press(&mut p, &[Key::Ok], 0), Outcome::Action("settings"));
+    }
+
+    #[test]
+    fn the_pointer_finds_the_input_under_it_and_nothing_between_and_ok_opens_what_it_found() {
+        let mut p = ControlCenter::fresh(Kind::Inputs(Vec::new()), "auto", &Look::defaults());
+        *p.inputs.lock().unwrap() = Some(vec![
+            Input { app_id: "com.webos.app.livetv".into(), label: "Live TV".into(), icon: "tv.png".into() },
+            Input { app_id: "com.webos.app.hdmi1".into(), label: "Chromecast".into(), icon: "HDMI_1.png".into() },
+        ]);
+        assert_eq!(p.hit(1600.0, 186.0), Some(Spot::Input(0)));
+        assert_eq!(p.hit(1600.0, 228.0), None);
+        assert!(p.point(1600.0, 270.0, 0));
+        assert_eq!(press(&mut p, &[Key::Ok], 0), Outcome::Open("com.webos.app.hdmi1".into()));
     }
 }

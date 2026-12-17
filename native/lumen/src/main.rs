@@ -910,10 +910,25 @@ impl App {
 
     fn pointer_moved(&mut self, x: i32, y: i32) {
         self.touched_at = ticks();
-        if self.screen.is_some() || self.panel.is_some() || self.saver.is_some() || self.guide.is_some() || self.side.is_some() || self.hidden {
+        if self.saver.is_some() || self.guide.is_some() || matches!(self.side, Some(side_apps::Side::Guide | side_apps::Side::Dock)) || self.hidden {
             return;
         }
         let (dx, dy) = (x as f32 * DESIGN_W / self.draw.gfx.screen_w as f32, y as f32 * DESIGN_H / self.draw.gfx.screen_h as f32);
+        if let Some(screen) = self.screen.as_mut() {
+            if screen.point(dx, dy, ticks()) {
+                self.redraw = true;
+            }
+            return;
+        }
+        if let Some(panel) = self.panel.as_mut() {
+            if panel.point(dx, dy, ticks()) {
+                self.redraw = true;
+            }
+            return;
+        }
+        if self.side.is_some() {
+            return;
+        }
         if let Some(lab) = self.lab.as_mut() {
             if lab.point(dx, dy) {
                 self.redraw = true;
@@ -925,8 +940,34 @@ impl App {
         }
     }
 
-    fn pointer_on_something(&self, x: i32, y: i32) -> bool {
+    fn pressed_top_button_over_panel(&mut self, x: i32, y: i32) -> bool {
+        if self.screen.is_some() || self.saver.is_some() || self.guide.is_some() || self.side.is_some() {
+            return false;
+        }
         let (dx, dy) = (x as f32 * DESIGN_W / self.draw.gfx.screen_w as f32, y as f32 * DESIGN_H / self.draw.gfx.screen_h as f32);
+        let Some(panel) = self.panel.as_mut().filter(|p| !p.closing() && p.hit(dx, dy).is_none()) else { return false };
+        let Some((home::Zone::Top, at)) = self.home.hit(dx, dy, ticks()) else { return false };
+        let pressed = home::TOP_ITEMS[at].0;
+        self.redraw = true;
+        if pressed == panel.pill() {
+            panel.close(ticks(), &self.draw.look);
+        } else {
+            self.panel = None;
+            self.act(Action::Top(pressed));
+        }
+        true
+    }
+
+    fn pointer_on_something(&mut self, x: i32, y: i32) -> bool {
+        let (dx, dy) = (x as f32 * DESIGN_W / self.draw.gfx.screen_w as f32, y as f32 * DESIGN_H / self.draw.gfx.screen_h as f32);
+        if self.saver.is_none() && self.guide.is_none() && !matches!(self.side, Some(side_apps::Side::Guide | side_apps::Side::Dock)) {
+            if let Some(screen) = self.screen.as_mut() {
+                return screen.points_at_something(dx, dy, ticks());
+            }
+            if let Some(panel) = self.panel.as_ref().filter(|p| !p.closing()) {
+                return panel.hit(dx, dy).is_some();
+            }
+        }
         self.panel.is_some() || self.saver.is_some() || self.home.hit(dx, dy, ticks()).is_some() || !self.home.resting_zone()
     }
 
@@ -1603,7 +1644,7 @@ fn run() -> i32 {
                     let (x, y, button) = unsafe { (e.button.x, e.button.y, e.button.button) };
                     if button == 1 {
                         app.pointer_moved(x, y);
-                        if app.pointer_on_something(x, y) {
+                        if !app.pressed_top_button_over_panel(x, y) && app.pointer_on_something(x, y) {
                             app.ok_down();
                         }
                     }

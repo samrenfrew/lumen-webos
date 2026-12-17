@@ -71,6 +71,7 @@ const WP_THUMB_H: f32 = 203.0;
 const WP_COL_STEP: f32 = 360.0 + 66.67;
 const WP_ROW_STEP: f32 = 203.0 + 70.0;
 const WP_GRID_MS: u32 = 250;
+const WP_TOP: f32 = CONTENT_TOP + CHIPS_H + 26.0;
 const KEY_W: f32 = 72.0;
 const KEY_H: f32 = 64.0;
 const KEY_GAP: f32 = 10.0;
@@ -147,6 +148,16 @@ enum Page {
 struct Entry {
     page: Page,
     focus: usize,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Spot {
+    Row(usize),
+    Button,
+    Tile(usize),
+    Chip(usize),
+    Thumb(usize),
+    Key(usize, usize),
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -254,6 +265,8 @@ pub struct SettingsScreen {
     wraps: HashMap<String, Vec<String>>,
     tile_colours: HashMap<String, [f32; 3]>,
     thumbs: Thumbs,
+    button_w: f32,
+    chips_at: Vec<(f32, f32)>,
     drop_tiles: bool,
     reduce_motion: bool,
 }
@@ -402,6 +415,40 @@ fn grid_offset(count: usize, columns: usize, selected: usize, step: f32, gap: f3
     (row * step - (viewport - step) / 2.0).clamp(0.0, total - viewport + end_room)
 }
 
+fn row_top(i: usize, offset: f32) -> f32 {
+    VIEW_TOP + TRACK_TOP + i as f32 * ROW_STEP - offset
+}
+
+fn tile_place(i: usize, offset: f32) -> (f32, f32) {
+    (GRID_LEFT + (i % GRID_COLUMNS) as f32 * (TILE_W + TILE_GAP), CONTENT_TOP + GRID_PAD + (i / GRID_COLUMNS) as f32 * GRID_STEP - offset)
+}
+
+fn thumb_place(i: usize, offset: f32) -> (f32, f32) {
+    (ROWS_EDGE + (i % WP_COLUMNS) as f32 * WP_COL_STEP, WP_TOP + (i / WP_COLUMNS) as f32 * WP_ROW_STEP - offset)
+}
+
+fn button_box(w: f32) -> (f32, f32, f32, f32) {
+    let h = 26.0 * 1.2 + 28.0;
+    (GRID_RIGHT - w, HEADER_TOP + 36.0 - h / 2.0, w, h)
+}
+
+fn keyboard() -> Vec<(usize, usize, f32, f32, f32)> {
+    let top = VIEW_TOP + 170.0;
+    let width = KEY_ROWS[0].len() as f32 * (KEY_W + KEY_GAP) - KEY_GAP;
+    let left = ROW_X + (ROW_W - width) / 2.0;
+    let wide = (width - 3.0 * KEY_GAP) / 4.0;
+    let mut keys: Vec<(usize, usize, f32, f32, f32)> = Vec::new();
+    for (r, row) in KEY_ROWS.iter().enumerate() {
+        for c in 0..row.len() {
+            keys.push((r, c, left + c as f32 * (KEY_W + KEY_GAP), top + r as f32 * (KEY_H + KEY_GAP), KEY_W));
+        }
+    }
+    for c in 0..KEY_ACTIONS.len() {
+        keys.push((KEY_ROWS.len(), c, left + c as f32 * (wide + KEY_GAP), top + KEY_ROWS.len() as f32 * (KEY_H + KEY_GAP), wide));
+    }
+    keys
+}
+
 fn faded_share(top: f32, bottom: f32, view_bottom: f32) -> f32 {
     let mask = |y: f32| ((view_bottom - y) / FADE).clamp(0.0, 1.0);
     (0..8).map(|i| mask(top + (bottom - top) * (i as f32 + 0.5) / 8.0)).sum::<f32>() / 8.0
@@ -448,6 +495,8 @@ impl SettingsScreen {
             measures: HashMap::new(),
             wraps: HashMap::new(),
             tile_colours: HashMap::new(),
+            button_w: 0.0,
+            chips_at: Vec::new(),
             thumbs: Thumbs::default(),
             drop_tiles: false,
             reduce_motion,
@@ -1225,6 +1274,104 @@ impl SettingsScreen {
         Outcome::Stay
     }
 
+    fn hit(&mut self, x: f32, y: f32, now: u32) -> Option<Spot> {
+        let inside = |left: f32, top: f32, w: f32, h: f32| x >= left && x < left + w && y >= top && y < top + h;
+        match self.page() {
+            Page::Text(_) => keyboard().into_iter().find(|&(_, _, kx, ky, kw)| inside(kx, ky, kw, KEY_H)).map(|(r, c, ..)| Spot::Key(r, c)),
+            Page::Grid(tab) => {
+                let (bx, by, bw, bh) = button_box(self.button_w);
+                if inside(bx, by, bw, bh) {
+                    return Some(Spot::Button);
+                }
+                if !inside(0.0, CONTENT_TOP - LIFT_ROOM, DESIGN_W, GRID_VIEW_H + 2.0 * GRID_PAD + LIFT_ROOM) {
+                    return None;
+                }
+                let offset = self.grid_scroll.at(now);
+                (0..self.grid_list(tab).0.len()).find(|&i| {
+                    let (tx, ty) = tile_place(i, offset);
+                    inside(tx, ty, TILE_W, TILE_H)
+                }).map(Spot::Tile)
+            }
+            Page::Wallpaper => {
+                if let Some(i) = self.chips_at.iter().position(|&(cx, cw)| inside(cx, CONTENT_TOP + 6.0, cw, CHIP_H)) {
+                    return Some(Spot::Chip(i));
+                }
+                if !inside(0.0, WP_TOP - 20.0, DESIGN_W, WP_VIEW_H + 20.0) {
+                    return None;
+                }
+                let offset = self.grid_scroll.at(now);
+                (0..self.wp_list(self.wp_shown).len()).find(|&i| {
+                    let (tx, ty) = thumb_place(i, offset);
+                    inside(tx, ty, WP_THUMB_W, WP_THUMB_H)
+                }).map(Spot::Thumb)
+            }
+            _ => {
+                let count = self.list_page()?.rows.len();
+                if !inside(0.0, VIEW_TOP, DESIGN_W, VIEW_H) {
+                    return None;
+                }
+                let offset = self.scroll.at(now);
+                (0..count).find(|&i| inside(ROW_X, row_top(i, offset), ROW_W, ROW_H)).map(Spot::Row)
+            }
+        }
+    }
+
+    pub fn points_at_something(&mut self, x: f32, y: f32, now: u32) -> bool {
+        self.hit(x, y, now).is_some()
+    }
+
+    pub fn point(&mut self, x: f32, y: f32, now: u32) -> bool {
+        let Some(spot) = self.hit(x, y, now) else { return false };
+        let before = (self.focus_code(), self.zone, self.wp_cat);
+        let ms = self.ms(160.0);
+        match spot {
+            Spot::Row(i) => {
+                if let Some(top) = self.stack.last_mut() {
+                    top.focus = i;
+                }
+            }
+            Spot::Key(r, c) => self.key_at = (r, c),
+            _ if self.held.is_some() => {}
+            Spot::Button => {
+                if self.zone != Zone::Button {
+                    self.zone = Zone::Button;
+                    self.button_lift.go(1.0, ms, &EASE_OUT, now);
+                }
+            }
+            Spot::Tile(i) => {
+                if self.zone == Zone::Button {
+                    self.button_lift.go(0.0, ms, &EASE_OUT, now);
+                }
+                self.zone = Zone::Content;
+                self.grid_index = i;
+            }
+            Spot::Chip(i) => {
+                if self.zone != Zone::Chips {
+                    self.zone = Zone::Chips;
+                    self.pill_alpha.go(1.0, ms, &EASE_OUT, now);
+                }
+                if i != self.wp_cat {
+                    self.wp_cat = i;
+                    self.wp_index = 0;
+                    self.wp_changed_at = now;
+                }
+            }
+            Spot::Thumb(i) => {
+                if self.zone != Zone::Content {
+                    self.zone = Zone::Content;
+                    self.pill_alpha.go(0.22, ms, &EASE_OUT, now);
+                }
+                self.wp_cat = self.wp_shown;
+                self.wp_index = i;
+            }
+        }
+        let changed = before != (self.focus_code(), self.zone, self.wp_cat);
+        if changed {
+            self.lift_to(self.focus_code(), now);
+        }
+        changed
+    }
+
     pub fn skip_enter(&mut self) {
         self.enter = Anim::still(1.0);
     }
@@ -1452,7 +1599,7 @@ impl SettingsScreen {
         let order: Vec<usize> = (first..last).filter(|i| *i != focus).chain((first..last).filter(|i| *i == focus)).collect();
         for i in order {
             let row = &list.rows[i];
-            let y = VIEW_TOP + TRACK_TOP + i as f32 * ROW_STEP - offset;
+            let y = row_top(i, offset);
             let fade = if more { faded_share(y, y + ROW_H, view_bottom) } else { 1.0 };
             let a = alpha * fade;
             if a <= 0.0 {
@@ -1523,21 +1670,10 @@ impl SettingsScreen {
             d.picture(caret, caret_x, y + (ROW_H - 38.0) / 2.0, 3.0, 38.0, alpha);
         }
         self.write(d, "Arrows and OK type · Save keeps it · Back cancels", &DESCRIPTION, VIEW_X + 84.0 + dx, baseline(VIEW_TOP + 110.0, 26.0 * 1.2, 26.0), 0.55 * alpha);
-        let top = VIEW_TOP + 170.0;
-        let width = KEY_ROWS[0].len() as f32 * (KEY_W + KEY_GAP) - KEY_GAP;
-        let left = ROW_X + (ROW_W - width) / 2.0 + dx;
-        let wide = (width - 3.0 * KEY_GAP) / 4.0;
-        let mut keys: Vec<(usize, usize, f32, f32, f32)> = Vec::new();
-        for (r, row) in KEY_ROWS.iter().enumerate() {
-            for c in 0..row.len() {
-                keys.push((r, c, left + c as f32 * (KEY_W + KEY_GAP), top + r as f32 * (KEY_H + KEY_GAP), KEY_W));
-            }
-        }
-        for c in 0..KEY_ACTIONS.len() {
-            keys.push((KEY_ROWS.len(), c, left + c as f32 * (wide + KEY_GAP), top + KEY_ROWS.len() as f32 * (KEY_H + KEY_GAP), wide));
-        }
+        let mut keys = keyboard();
         keys.sort_by_key(|k| (k.0, k.1) == self.key_at);
         for (r, c, kx, ky, kw) in keys {
+            let kx = kx + dx;
             let focused = (r, c) == self.key_at;
             let lift = self.lift_of(r * 100 + c, now);
             let scale = 1.0 + (LIFT_PILL - 1.0) * lift;
@@ -1631,7 +1767,7 @@ impl SettingsScreen {
         let offset = self.grid_scroll.to_value();
         let mut out = Vec::with_capacity(items.len());
         for (i, item) in items.iter().enumerate() {
-            let y = CONTENT_TOP + GRID_PAD + (i / GRID_COLUMNS) as f32 * GRID_STEP - offset;
+            let (_, y) = tile_place(i, offset);
             let near = y + TILE_H + 300.0 >= CONTENT_TOP && y - 300.0 <= CONTENT_TOP + GRID_VIEW_H + 2.0 * GRID_PAD;
             if !near && (i as isize - self.grid_index as isize).unsigned_abs() > GRID_COLUMNS * 4 {
                 out.push(None);
@@ -1685,9 +1821,8 @@ impl SettingsScreen {
         for i in order {
             let Some(Some((resting, icon, bg))) = pictures.get(i).copied() else { continue };
             let item = &items[i];
-            let (col, row) = (i % GRID_COLUMNS, i / GRID_COLUMNS);
-            let x = GRID_LEFT + col as f32 * (TILE_W + TILE_GAP) + dx;
-            let y = CONTENT_TOP + GRID_PAD + row as f32 * GRID_STEP - offset;
+            let (x, y) = tile_place(i, offset);
+            let x = x + dx;
             if y + TILE_H + 80.0 < CONTENT_TOP || y - 80.0 > CONTENT_TOP + GRID_VIEW_H + 2.0 * GRID_PAD {
                 continue;
             }
@@ -1735,10 +1870,11 @@ impl SettingsScreen {
         let f = self.button_lift.at(now);
         let style = if focused { &BUTTON_FOCUS } else if self.reordering { &BUTTON_ON } else { &BUTTON };
         let tw = self.measure(d, label, style);
-        let (w, h) = (tw + 60.0, 26.0 * 1.2 + 28.0);
+        self.button_w = tw + 60.0;
+        let (bx, by, w, h) = button_box(self.button_w);
         let scale = 1.0 + (LIFT_PILL - 1.0) * f;
-        let right = GRID_RIGHT + dx;
-        let cy = HEADER_TOP + 36.0;
+        let right = bx + w + dx;
+        let cy = by + h / 2.0;
         let (sw, sh) = (w * scale, h * scale);
         let (x, y) = (right - sw, cy - sh / 2.0);
         let key = format!("set:button:{}:{}:{}", w as i32, focused, self.reordering);
@@ -1776,6 +1912,7 @@ impl SettingsScreen {
         self.head(d, "Wallpaper", ROWS_EDGE, HINT_WALLPAPER, dx, alpha);
         let (categories, _, _) = self.wallpaper_tab();
         let chips = self.chips(d, &categories);
+        self.chips_at.clone_from(&chips);
         let bar = Self::shape(d, "set:chips", CHIPS_W, CHIPS_H, CHIPS_H / 2.0, SHAPE_MARGIN, ShapeLook { fill: [1.0, 1.0, 1.0, 0.1], rim: 1.0, shadow: None });
         let bar_focus = Self::shape(d, "set:chips-focus", CHIPS_W, CHIPS_H, CHIPS_H / 2.0, SHAPE_MARGIN, ShapeLook { fill: [1.0, 1.0, 1.0, 0.1], rim: 1.0, shadow: Some((14.0, 30.0, 0.3)) });
         let chips_focused = self.zone == Zone::Chips;
@@ -1801,18 +1938,18 @@ impl SettingsScreen {
             let w = self.measure(d, name, style);
             self.write(d, name, style, cx + cw / 2.0 - w / 2.0 + dx, baseline(CONTENT_TOP + 6.0, CHIP_H, 22.0), alpha * if on { 1.0 } else { 0.75 });
         }
-        let top = CONTENT_TOP + CHIPS_H + 26.0;
+        let top = WP_TOP;
         let list = self.wp_list(self.wp_shown);
         let offset = self.grid_scroll.at(now);
         let focused = (self.zone == Zone::Content).then_some(self.wp_index);
-        let row = self.wp_index / WP_COLUMNS;
-        let (from, to) = (row.saturating_sub(1) * WP_COLUMNS, ((row + 4) * WP_COLUMNS).min(list.len()));
+        let first = ((offset / WP_ROW_STEP).floor() as usize).saturating_sub(1);
+        let (from, to) = ((first * WP_COLUMNS).min(list.len()), ((first + 5) * WP_COLUMNS).min(list.len()));
         clip(d, 0.0, top - 20.0, DESIGN_W, WP_VIEW_H + 20.0);
         let order: Vec<usize> = (from..to).filter(|i| Some(*i) != focused).chain(focused.filter(|f| (from..to).contains(f))).collect();
         for i in order {
             let entry = &list[i];
-            let x = ROWS_EDGE + (i % WP_COLUMNS) as f32 * WP_COL_STEP + dx;
-            let y = top + (i / WP_COLUMNS) as f32 * WP_ROW_STEP - offset;
+            let (x, y) = thumb_place(i, offset);
+            let x = x + dx;
             if y + WP_ROW_STEP < top - 20.0 || y > top + WP_VIEW_H {
                 continue;
             }
@@ -1920,6 +2057,28 @@ mod tests {
         screen.react(Key::Ok, 0);
         assert_eq!(at(&mut screen).0, "apps");
         assert_eq!(at(&mut screen).1, "tile--focused");
+    }
+
+    #[test]
+    fn the_pointer_finds_the_row_under_it_where_the_list_has_scrolled_and_nothing_between() {
+        let mut screen = SettingsScreen::new(json!({}), Vec::new(), 0);
+        assert_eq!(screen.hit(1000.0, 217.0, 0), Some(Spot::Row(0)));
+        assert_eq!(screen.hit(1000.0, 259.0, 0), None);
+        assert_eq!(screen.hit(500.0, 217.0, 0), None);
+        screen.scroll = Anim::still(ROW_STEP);
+        assert!(screen.point(1000.0, 217.0, 0));
+        assert_eq!(screen.focus(), 1);
+    }
+
+    #[test]
+    fn the_pointer_finds_the_wallpaper_under_it_and_nothing_between_and_ok_picks_it() {
+        let mut screen = SettingsScreen::new(json!({}), Vec::new(), 0);
+        screen.pictures = ["a", "b", "c"].iter().map(|id| Picture { id: id.to_string(), url: String::new(), title: id.to_string(), category: "Landscapes".into() }).collect();
+        screen.push(Page::Wallpaper, 0, 0);
+        assert_eq!(screen.hit(1100.0, 400.0, 0), Some(Spot::Thumb(2)));
+        assert_eq!(screen.hit(520.0, 400.0, 0), None);
+        assert!(screen.point(1100.0, 400.0, 0));
+        assert_eq!(screen.react(Key::Ok, 0), Outcome::Setting("wallpaperPicks".into(), json!(["cloud:b"])));
     }
 
 }
