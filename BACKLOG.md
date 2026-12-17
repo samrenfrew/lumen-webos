@@ -92,3 +92,9 @@
 **Origin:** During the sweep on 2026-12-13, `top` on the TV showed load average 35, with `hyperion-webos` (piccap) at about 42% CPU and 60 minutes of CPU in under 3 hours of uptime.
 **Idea:** See if a lower capture rate or size in PicCap keeps the lights right and frees the processor for Lumen.
 **Context for next agent:** Not Lumen's code. It may explain slow frames or slow starts. Compare Lumen's boot line in `lumen.log` with Hyperion running and stopped.
+
+## Lumen opens twice after power-on when it is the start app
+**Logged:** 2026-12-17
+**Origin:** issue 11, part 3 (LG G3, webOS 25). 3.2.1 fixed parts 1 and 2, the pointer.
+**Idea:** With Lumen as the power-on app instead of the last input, opening an app or an HDMI input soon after power-on drops back to Lumen twice while the TV finishes starting up.
+**Context for next agent:** Suspect the power-on launch or the Home takeover in `tools/tv/home-setup.sh` and `watch.sh` firing again as LG Home's own startup finishes. Ask the reporter for `/var/lib/homehook/lumen.log` across one power-on.
