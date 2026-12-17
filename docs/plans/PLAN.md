@@ -35,6 +35,11 @@ seen unless something looks wrong.
 
 Add new items here, with the branch and what to check. Delete an item once Sam has seen it work.
 
+- [ ] Lumen Overlay asks for an overlay window in its appinfo.json (`"defaultWindowType": "overlay"`, 2026-12-17, branch `native`, not
+      yet on the TV), for issue 10: on webOS 22 the app manager treated it as a full-screen app, sent YouTube back, opened LG Home and
+      closed the overlay about 2 s in. Check on this TV: the Dock over YouTube, the Guide over Live TV and Quick Settings still open
+      and stay, and the app under them keeps focus when they close. Then the reporter checks webOS 22.
+
 - [ ] Liquid top buttons and Control Center (2026-11-28, branch `native`, on the TV; tuned in the Motion Lab artifact). Left and
       Right drag a drop between the top buttons; OK or Down on Control Center drips the panel out of its button, and Back pinches it
       back in with the label fading up after. Check: Sound, Picture, Clock and Sleep lists pour out of their button and back, smoothly, and

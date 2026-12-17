@@ -11,6 +11,7 @@
   "iconColor": "#050505",
   "visible": false,
   "transparent": true,
+  "defaultWindowType": "overlay",
   "noSplashOnLaunch": true,
   "spinnerOnLaunch": false,
   "nativeLifeCycleInterfaceVersion": 2,
